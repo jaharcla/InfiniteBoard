@@ -4,6 +4,11 @@ set -u
 
 log() { printf '[InfiniteBoard bridge] %s\n' "$*" >&2; }
 
+workspace_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+state_dir="$workspace_root/.data/tailscale"
+state_file="$state_dir/tailscaled.state"
+legacy_state_file="/var/lib/tailscale/tailscaled.state"
+
 if ! command -v sudo >/dev/null 2>&1; then
   log "sudo is unavailable; SSH startup skipped"
 elif pgrep -x sshd >/dev/null 2>&1; then
@@ -22,13 +27,26 @@ fi
 if pgrep -x tailscaled >/dev/null 2>&1; then
   log "Tailscale daemon is already running"
 else
-  if ! sudo -n test -s /var/lib/tailscale/tailscaled.state; then
-    log "Saved Tailscale state is missing; daemon was not started"
+  if ! sudo -n install -d -o root -g root -m 0700 "$state_dir"; then
+    log "Could not prepare the persistent Tailscale state directory"
     exit 0
   fi
+  if ! sudo -n test -s "$state_file" && sudo -n test -s "$legacy_state_file"; then
+    if sudo -n install -o root -g root -m 0600 "$legacy_state_file" "$state_file"; then
+      log "Migrated the existing Tailscale identity into persistent workspace storage"
+    else
+      log "Could not migrate the existing Tailscale identity"
+      exit 0
+    fi
+  fi
+  if ! sudo -n test -s "$state_file"; then
+    log "Persistent Tailscale state is missing; daemon was not started"
+    exit 0
+  fi
+
   sudo -n nohup tailscaled \
     --tun=userspace-networking \
-    --state=/var/lib/tailscale/tailscaled.state \
+    --state="$state_file" \
     --socks5-server=127.0.0.1:1055 \
     --outbound-http-proxy-listen=127.0.0.1:1055 \
     >/tmp/tailscaled.log 2>&1 </dev/null &
