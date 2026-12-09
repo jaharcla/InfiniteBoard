@@ -1,9 +1,12 @@
 node_modules/
-dist/
+.data/
 .env
 .env.*
-!.env.example
-data/
-*.sqlite*
 playwright-report/
 test-results/
+*.log
+
+dist/
+data/
+*.sqlite*
+!.env.example
