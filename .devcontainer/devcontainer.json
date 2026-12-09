@@ -1,0 +1,20 @@
+{
+  "name": "InfiniteBoard",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm",
+  "forwardPorts": [
+    5173,
+    8787
+  ],
+  "portsAttributes": {
+    "5173": {
+      "label": "InfiniteBoard",
+      "onAutoForward": "notify",
+      "visibility": "private"
+    },
+    "8787": {
+      "label": "Board API",
+      "onAutoForward": "silent",
+      "visibility": "private"
+    }
+  }
+}
