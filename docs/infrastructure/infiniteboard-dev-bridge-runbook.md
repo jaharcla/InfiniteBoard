@@ -4,9 +4,9 @@ Updated: 2026-12-09
 
 ## Verified state
 
-- Codespace `infiniteboard-qv445vx5jx9g2xq5`: GitHub reports `Available`, repository `jaharcla/InfiniteBoard`, branch `main`, clean and synchronized.
-- The current `main` devcontainer config is at commit `e562dafcefcc17fc26bdc30b8680269d97029ced`; it includes the official `ghcr.io/devcontainers/features/sshd:1` feature. The live Codespace checkout SHA could not be read because managed SSH startup fails.
-- GitHub forwarded app ports 5173 and 8787 remain private. `gh codespace ssh` reports that the container SSH server could not be started.
+- Codespace `infiniteboard-qv445vx5jx9g2xq5`: GitHub reports `Available`, repository `jaharcla/InfiniteBoard`, branch `main`, clean. The latest status comparison reports 7 commits behind current `main`; the live checkout SHA is unverified because SSH startup fails.
+- The devcontainer config was read from `main` at commit `2629473aad14ae10df01ec038947160d3cee1879`; it includes the official `ghcr.io/devcontainers/features/sshd:1` feature. GitHub's managed SSH startup still reports that the container SSH server could not be started.
+- GitHub forwarded app ports 5173 and 8787 remain private.
 - MCPProxy config, database, and backups persist under the Windows user's `.mcpproxy` directory. MCPProxy is running on `127.0.0.1:8081` with MCP authentication required; an unauthenticated request returned 401. An authenticated initialize plus `tools/list` returned 200 and 13 proxy built-ins.
 - The existing tunnel client remains on `127.0.0.1:8080`. No new relay or public listener was started. The 26 configured MCPProxy upstream entries persist, but the current CLI health view reports `Daemon not running` for all 26. No MCPProxy auto-start task/service is registered.
 - The existing Gemini API connector returned model metadata from the free model-list endpoint. No model generation or paid inference was performed; the credential value was not read out or logged.
