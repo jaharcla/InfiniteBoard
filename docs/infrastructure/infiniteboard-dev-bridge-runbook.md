@@ -4,7 +4,7 @@ Updated: 2026-12-09
 
 ## Verified state
 
-- Codespace `infiniteboard-qv445vx5jx9g2xq5`: GitHub reports `Available`, repository `jaharcla/InfiniteBoard`, branch `main`, clean. The latest status comparison reports 7 commits behind current `main`; the live checkout SHA is unverified because SSH startup fails.
+- Codespace `infiniteboard-qv445vx5jx9g2xq5`: GitHub reports `Available`, repository `jaharcla/InfiniteBoard`, branch `main`, clean. At the last status check before the documentation commit, the Codespace was 7 commits behind main revision `2629473aad14ae10df01ec038947160d3cee1879`; the live checkout SHA is unverified because SSH startup fails.
 - The devcontainer config was read from `main` at commit `2629473aad14ae10df01ec038947160d3cee1879`; it includes the official `ghcr.io/devcontainers/features/sshd:1` feature. GitHub's managed SSH startup still reports that the container SSH server could not be started.
 - GitHub forwarded app ports 5173 and 8787 remain private.
 - MCPProxy config, database, and backups persist under the Windows user's `.mcpproxy` directory. MCPProxy is running on `127.0.0.1:8081` with MCP authentication required; an unauthenticated request returned 401. An authenticated initialize plus `tools/list` returned 200 and 13 proxy built-ins.
