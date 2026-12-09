@@ -6,7 +6,7 @@ The devcontainer runs `.devcontainer/start-bridge.sh` after every container star
 
 - Starts the SSH service if it is not already running.
 - Stores the Tailscale identity in the ignored, persistent workspace path `.data/tailscale/tailscaled.state`.
-- Migrates the current identity from `/var/lib/tailscale/tailscaled.state` on first run, then starts `tailscaled` with that persistent state.
+- Migrates the current identity from `/var/lib/tailscale/tailscaled.state` on first run, even if the old daemon is still running, then starts `tailscaled` from the persistent copy after a rebuild.
 - Keeps the SOCKS5 and HTTP proxy listeners on loopback at `127.0.0.1:1055`.
 - Leaves forwarded application ports private and does not create or print auth keys.
 - Logs bridge failures without preventing the Codespace from opening.
@@ -15,13 +15,14 @@ The identity survives container stops and rebuilds because `.data/` is part of t
 
 ## Apply this change once
 
-Pull the branch containing the startup hook and persistent-state update, then rebuild the Codespace container once so it loads the updated devcontainer configuration. The hook runs on later container starts automatically.
-
-To start services immediately after pulling, run:
+Pull the branch containing the startup hook and persistent-state update. Before rebuilding, run the script once so it copies the currently active identity into persistent workspace storage:
 
 ```sh
+git pull --ff-only
 bash .devcontainer/start-bridge.sh
 ```
+
+Then rebuild the Codespace container once so it loads the updated devcontainer configuration. The hook runs on later container starts automatically.
 
 Verify from the Codespace terminal:
 
