@@ -4,10 +4,11 @@
   "features": {
     "ghcr.io/devcontainers/features/sshd:1": {}
   },
-  "postStartCommand": "bash .devcontainer/start-bridge.sh",
+  "postStartCommand": "bash .devcontainer/start-bridge.sh; bash .devcontainer/start-mcp.sh; bash .devcontainer/start-app.sh",
   "forwardPorts": [
     5173,
-    8787
+    8787,
+    8765
   ],
   "portsAttributes": {
     "5173": {
@@ -19,6 +20,19 @@
       "label": "Board API",
       "onAutoForward": "silent",
       "visibility": "private"
+    },
+    "8765": {
+      "label": "InfiniteBoard MCP",
+      "onAutoForward": "silent",
+      "visibility": "private"
     }
-  }
+  },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "runArgs": [
+    "--device=/dev/net/tun"
+  ],
+  "capAdd": [
+    "NET_ADMIN",
+    "NET_RAW"
+  ]
 }

@@ -21,7 +21,7 @@ test('store revisions, conflict, restore, state, fork and durable reopen',()=>{
 test('context: verbatim prompt, offsets, provenance, bounds, permissions, failure',async()=>{
  const prompt='Build a photon lab';let forbidden=false;
  const result=await contextPacket(prompt,[{name:'photon source',description:'lab',authorized:true,scope:'read',retrieve:()=>[{text:'a fact',source:'fixture:1'}]},{name:'other',description:'',authorized:true,scope:'read',retrieve:()=>{throw Error('offline')}},{name:'private',description:'photon',authorized:false,scope:'read',retrieve:()=>{forbidden=true;return[]}}],{maxQueries:2,maxNodes:10});
- assert.equal(result.originalPrompt,prompt);for(const span of spans(prompt))assert.equal(prompt.slice(span.start,span.end),span.text);assert.equal(forbidden,false);assert.equal(result.evidence[0].source,'fixture:1');assert.equal(result.failures.length,1);assert.ok(result.budget.nodes<=10);
+ assert.equal(result.originalPrompt,prompt);for(const span of spans(prompt))assert.equal(prompt.slice(span.start,span.end),span.text);assert.equal(forbidden,false);assert.equal(result.evidence[0].source,'fixture:1');assert.ok(result.graph.nodes.some(node=>node.attributes?.type==='evidence'&&node.attributes?.source==='fixture:1'));assert.equal(result.failures.length,1);assert.ok(result.budget.nodes<=10);
 });
 async function server(store,env={}){const srv=createApp(store,env).listen(0,'127.0.0.1');await once(srv,'listening');return {srv,url:'http://127.0.0.1:'+srv.address().port}}
 test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sandbox',async()=>{
