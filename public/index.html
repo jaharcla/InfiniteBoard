@@ -18,16 +18,23 @@
     </button>
     <span id="name" class="current-name"></span>
     <div class="spacer"></div>
+    <button id="command-button" class="quiet-action" type="button" title="Search and commands (⌘K)">Search</button>
     <button id="connectors" class="quiet-action" type="button">Sources</button>
     <details id="app-menu" class="app-menu">
       <summary aria-label="Experience controls">Controls</summary>
       <div class="app-menu-popover">
         <button id="source" type="button">Inspect source</button>
         <button id="history" type="button">Revision history</button>
+        <button id="retry" type="button">Retry last request</button>
         <button id="branch" type="button">Create branch</button>
+        <button id="pin-experience" type="button">Pin experience</button>
+        <button id="export-experience" type="button">Export experience</button>
+        <button id="import-experience" type="button">Import experience</button>
+        <button id="archive-experience" type="button">Archive experience</button>
         <button id="toggle-ui" type="button" aria-pressed="false">Enter focus mode</button>
       </div>
     </details>
+    <input id="import-file" type="file" accept=".json,application/json" hidden>
   </header>
 
   <main>
@@ -110,6 +117,16 @@
     </aside>
   </main>
 
+  <dialog id="command-palette">
+    <div class="command-search">
+      <span aria-hidden="true">⌕</span>
+      <input id="command-search-input" type="search" placeholder="Search every workspace or run a command" autocomplete="off">
+      <kbd>Esc</kbd>
+    </div>
+    <div id="command-results" class="command-results"></div>
+    <div class="command-footer"><span>Open <kbd>↵</kbd></span><span>Navigate <kbd>↑</kbd><kbd>↓</kbd></span><span id="model-label"></span></div>
+  </dialog>
+
   <footer>
     <form id="prompt-form">
       <button id="add-source-files" class="attach-button" type="button" aria-label="Attach context" title="Attach context">+</button>
@@ -119,7 +136,7 @@
       <button id="cancel" type="button" hidden>Cancel</button>
       <div id="source-files-list" aria-live="polite"></div>
     </form>
-    <div id="notice" role="status"></div>
+    <div class="footer-status"><div id="notice" role="status"></div><span id="provider-status"></span></div>
   </footer>
   <button id="show-ui" type="button" aria-label="Exit focus mode" hidden>Exit focus</button>
 </body>
