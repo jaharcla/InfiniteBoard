@@ -1,0 +1,10 @@
+{
+  "description": "A project setup and verification tool that prepares imported web apps for live previews and deployment, helping developers confirm their builds are ready.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
