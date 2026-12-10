@@ -10,7 +10,7 @@ window.fetch=(resource,init={})=>{
   new Headers(init.headers||{}).forEach((value,name)=>headers.set(name,value));
   if(url.origin===location.origin&&url.pathname.startsWith("/api/"))headers.set("X-InfiniteBoard-Workspace",active);
   return nativeFetch(resource,{...init,headers}).then(response=>{
-    if(url.pathname==="/api/preview"&&method==="POST")response.clone().json().then(result=>{if(result?.id)previewWorkspaces.set(result.id,active)}).catch(()=>{});
+    if(url.pathname==="/api/preview"&&method==="POST")response.clone().json().then(result=>{const id=String(result?.url||"").match(/\/preview\/([^/?#]+)/)?.[1];if(id)previewWorkspaces.set(id,active)}).catch(()=>{});
     return response;
   });
 };
@@ -37,18 +37,11 @@ window.addEventListener("message",async event=>{
 const promptField=()=>document.querySelector("#prompt")||document.querySelector("textarea");
 const savedDraft=sessionStorage.getItem("infiniteboard.promptDraft");
 if(savedDraft!==null){const field=promptField();if(field){field.value=savedDraft;field.dispatchEvent(new Event("input",{bubbles:true}))}sessionStorage.removeItem("infiniteboard.promptDraft")}
-const mount=async()=>{
-  const anchor=document.querySelector("#home");if(!anchor||document.querySelector("#infiniteboard-workspace-switcher"))return;
-  let workspaces=await api("/api/workspaces",active).catch(()=>[]);
-  if(!Array.isArray(workspaces)||!workspaces.length)return;
-  if(!workspaces.some(item=>item.id===active))active=workspaces[0].id;
-  localStorage.setItem(key,active);
-  const root=document.createElement("span");root.id="infiniteboard-workspace-switcher";root.style.cssText="display:inline-flex;align-items:center;gap:6px;margin-left:12px;vertical-align:middle";
-  const select=document.createElement("select");select.setAttribute("aria-label","Workspace");select.style.cssText="max-width:180px;padding:5px 8px;border:1px solid #7775;border-radius:8px;background:transparent;color:inherit";
-  const fill=()=>{select.replaceChildren(...workspaces.map(item=>{const option=document.createElement("option");option.value=item.id;option.textContent=item.name;return option}));select.value=active};fill();
-  select.addEventListener("change",()=>{const field=promptField();if(field)sessionStorage.setItem("infiniteboard.promptDraft",field.value);active=select.value;localStorage.setItem(key,active);location.reload()});
-  const create=document.createElement("button");create.type="button";create.textContent="+";create.title="Create workspace";create.setAttribute("aria-label","Create workspace");create.style.cssText="padding:4px 9px;border:1px solid #7775;border-radius:8px;background:transparent;color:inherit;cursor:pointer";
-  create.addEventListener("click",async()=>{const name=prompt("Workspace name");if(!name?.trim())return;const response=await nativeFetch("/api/workspaces",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:name.trim()})});if(!response.ok)return;const created=await response.json();workspaces=[...workspaces,created];active=created.id;localStorage.setItem(key,active);location.reload()});
-  root.append(select,create);anchor.insertAdjacentElement("afterend",root);
-};
-mount();
+window.infiniteBoardWorkspaceHost=Object.freeze({
+  get active(){return active},
+  switchTo(workspaceId){
+    if(!workspaceId||workspaceId===active)return;
+    const field=promptField();if(field)sessionStorage.setItem("infiniteboard.promptDraft",field.value);
+    active=workspaceId;localStorage.setItem(key,active);location.reload();
+  }
+});

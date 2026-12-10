@@ -1,1 +1,126 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>InfiniteBoard</title><link rel="stylesheet" href="/style.css"><script type="module" src="/workspace-host.js"></script><script type="module" src="/host.js"></script></head><body><header><button id="home" class="brand">∞ InfiniteBoard</button><span id="name"></span><div class="spacer"></div><button id="source">Source</button><button id="history">History</button><button id="branch">Branch</button><button id="connectors">Context</button><button id="toggle-ui" type="button" aria-pressed="false">Hide UI</button></header><main><section id="welcome"><p class="eyebrow">YOUR PROGRAMMABLE SPACE</p><h1>What do you want to do?</h1><p class="muted">Describe an experience. The interface is whatever the AI creates.</p><div id="saved"></div></section><section id="build-progress" hidden aria-live="polite"><div class="build-copy"><p class="eyebrow">CONTEXT TO EXPERIENCE</p><h2 id="build-heading">Building around your request</h2><p id="build-caption" class="muted">Mapping your intent to available context.</p><blockquote id="build-prompt"></blockquote></div><ol id="build-tree" class="build-tree"></ol><button id="review-candidate" type="button" hidden>Review candidate</button></section><section id="surface" hidden></section><aside id="panel" hidden><div class="panel-heading"><h2 id="panel-title">Source</h2><button id="close" type="button" aria-label="Close panel">×</button></div><label for="title">Name</label><input id="title" maxlength="120"><label for="editor">HTML, CSS and JavaScript</label><textarea id="editor" spellcheck="false"></textarea><div id="revisions"></div><button id="publish">Save revision</button></aside></main><footer><form id="prompt-form"><div id="source-file-controls"><button id="add-source-files" type="button">Attach source files</button><span id="source-file-help">Attach text dumps, notes, CSV, logs, code, or searchable PDFs.</span><input id="source-files-input" type="file" multiple hidden accept=".txt,.md,.markdown,.csv,.tsv,.log,.jsonl,.yaml,.yml,.xml,.py,.js,.mjs,.ts,.tsx,.jsx,.sql,.toml,.ini,.sh,.ipynb,.pdf,application/pdf"></div><div id="source-files-list" aria-live="polite"></div><input id="prompt" placeholder="Describe something to create or change…" required maxlength="10000"><button id="generate" type="submit">Create ↗</button><button id="cancel" type="button" hidden>Cancel</button></form><div id="notice" role="status"></div></footer><button id="show-ui" type="button" aria-label="Show InfiniteBoard controls" hidden>Show UI</button></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>InfiniteBoard</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/workspace-host.js"></script>
+  <script type="module" src="/host.js"></script>
+</head>
+<body>
+  <header>
+    <button id="home" class="brand" aria-label="InfiniteBoard home"><span aria-hidden="true">∞</span><span>InfiniteBoard</span></button>
+    <button id="workspace-button" class="workspace-button" type="button" aria-expanded="false" aria-controls="workspace-panel">
+      <span class="workspace-mark" aria-hidden="true"></span>
+      <span id="workspace-label">Personal workspace</span>
+      <span aria-hidden="true">⌄</span>
+    </button>
+    <span id="name" class="current-name"></span>
+    <div class="spacer"></div>
+    <button id="connectors" class="quiet-action" type="button">Sources</button>
+    <details id="app-menu" class="app-menu">
+      <summary aria-label="Experience controls">Controls</summary>
+      <div class="app-menu-popover">
+        <button id="source" type="button">Inspect source</button>
+        <button id="history" type="button">Revision history</button>
+        <button id="branch" type="button">Create branch</button>
+        <button id="toggle-ui" type="button" aria-pressed="false">Enter focus mode</button>
+      </div>
+    </details>
+  </header>
+
+  <main>
+    <section id="welcome">
+      <div class="welcome-copy">
+        <p class="eyebrow">YOUR PROGRAMMABLE SPACE</p>
+        <h1>What should take shape?</h1>
+        <p class="muted">Express an intention. InfiniteBoard will decide what environment best serves it.</p>
+      </div>
+      <div class="library-heading">
+        <div>
+          <p class="eyebrow">IN THIS WORKSPACE</p>
+          <h2>Continue where you left off</h2>
+        </div>
+        <label class="search-field">
+          <span class="sr-only">Search experiences</span>
+          <input id="experience-search" type="search" placeholder="Find an experience">
+        </label>
+      </div>
+      <div id="saved"></div>
+    </section>
+
+    <section id="build-progress" hidden aria-live="polite">
+      <div id="formation-field" class="formation-field" aria-hidden="true">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div class="build-copy">
+        <div class="build-status-line">
+          <span class="build-orbit" aria-hidden="true"></span>
+          <div>
+            <p class="eyebrow">FORMING YOUR ENVIRONMENT</p>
+            <h2 id="build-heading">Understanding what matters</h2>
+          </div>
+        </div>
+        <p id="build-caption" class="muted">Associating your intention with the right context.</p>
+        <blockquote id="build-prompt"></blockquote>
+        <details id="build-details">
+          <summary>Build details</summary>
+          <ol id="build-tree" class="build-tree"></ol>
+        </details>
+        <button id="review-candidate" type="button" hidden>Inspect saved revision</button>
+      </div>
+    </section>
+
+    <section id="surface" hidden></section>
+
+    <aside id="workspace-panel" hidden aria-labelledby="workspace-panel-title">
+      <div class="panel-heading">
+        <div><p class="eyebrow">WORKSPACES</p><h2 id="workspace-panel-title">Choose a space</h2></div>
+        <button id="close-workspaces" type="button" aria-label="Close workspaces">×</button>
+      </div>
+      <div id="workspace-list" class="workspace-list"></div>
+      <form id="workspace-create-form" class="workspace-create-form">
+        <label for="new-workspace-name">New workspace</label>
+        <div><input id="new-workspace-name" maxlength="100" placeholder="Workspace name" required><button type="submit">Create</button></div>
+      </form>
+      <section id="workspace-settings" hidden>
+        <p class="eyebrow">CURRENT WORKSPACE</p>
+        <label for="workspace-name">Name</label>
+        <input id="workspace-name" maxlength="100">
+        <label for="workspace-description">Description</label>
+        <textarea id="workspace-description" maxlength="2000" rows="3" placeholder="What belongs in this space?"></textarea>
+        <label for="workspace-instructions">Standing guidance</label>
+        <textarea id="workspace-instructions" maxlength="4000" rows="4" placeholder="Preferences the builder should carry into new work"></textarea>
+        <div class="workspace-settings-actions">
+          <button id="save-workspace" type="button">Save workspace</button>
+          <button id="archive-workspace" class="destructive" type="button">Archive</button>
+        </div>
+      </section>
+    </aside>
+
+    <aside id="panel" hidden>
+      <div class="panel-heading"><h2 id="panel-title">Source</h2><button id="close" type="button" aria-label="Close panel">×</button></div>
+      <label for="title">Name</label>
+      <input id="title" maxlength="120">
+      <label for="editor">HTML, CSS and JavaScript</label>
+      <textarea id="editor" spellcheck="false"></textarea>
+      <div id="revisions"></div>
+      <button id="publish">Save revision</button>
+    </aside>
+  </main>
+
+  <footer>
+    <form id="prompt-form">
+      <button id="add-source-files" class="attach-button" type="button" aria-label="Attach context" title="Attach context">+</button>
+      <input id="source-files-input" type="file" multiple hidden accept=".txt,.md,.markdown,.csv,.tsv,.log,.jsonl,.yaml,.yml,.xml,.py,.js,.mjs,.ts,.tsx,.jsx,.sql,.toml,.ini,.sh,.ipynb,.pdf,application/pdf">
+      <input id="prompt" placeholder="Describe something to create or change…" required maxlength="10000" autocomplete="off">
+      <button id="generate" type="submit">Create</button>
+      <button id="cancel" type="button" hidden>Cancel</button>
+      <div id="source-files-list" aria-live="polite"></div>
+    </form>
+    <div id="notice" role="status"></div>
+  </footer>
+  <button id="show-ui" type="button" aria-label="Exit focus mode" hidden>Exit focus</button>
+</body>
+</html>
