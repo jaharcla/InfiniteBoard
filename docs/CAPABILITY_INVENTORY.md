@@ -1,39 +1,53 @@
-## Verified operational
-
-- One live ordinary request produced a candidate via gpt-6-luna; the app reported browser verification passed, and live slider and disclosure interactions worked. The revision was not saved.
-
-- No end-to-end shortcut experience was verified in this pass; compilation and builder routing have focused test coverage, while live-model generation and browser execution remain unverified.
-
 # InfiniteBoard capability inventory
 
-As of 2026-12-10. Live branch: codex/persistent-board-intelligence. The checkout had 25 pending changes before this task; preserved.
+As of 2026-12-11. Checkout: `main`; verify the commit SHA with Git for the current handoff. This inventory separates running behavior from automated coverage and longer-term hypotheses.
 
 ## Verified operational
 
-- Codespace app on port 5173 serves the InfiniteBoard interface and /api/status.
-- One ordinary prompt produced a generated candidate through the configured OmniRoute path on port 20128. This was a smoke call only; persistence and preview behavior were not checked, and provider-side cost was not returned.
-- Context packet regression test passes after retrieved evidence was excluded from earlier graph-budget exhaustion.
-- Laptop Hermes /health returned status ok, version 0.23.4. This verifies health only, not agent execution or bridge availability.
+- **Local app and configured model route:** Express app serves the host and API. The existing local OmniRoute `auto/smart` route authenticated, and one ordinary-intent generation completed through it.
+- **Progressive generation:** The live run emitted progress events; first stream event arrived in 68 ms, first experience materialization began around 9.5 seconds, and generation plus browser verification completed in about 64 seconds.
+- **Sandbox verification:** The live generated candidate passed the Playwright verifier. A visible range control changed its rendered output. This is a bounded interaction smoke test, not a full user task benchmark.
+- **Automated suite:** Full regression suite passed 46/46 after the implementation, documentation, and Figma Make configuration updates (22.5 seconds). Chromium preview tests ran in the suite.
+- **Data contracts:** Automated tests exercise workspace ownership/isolation, saved experience revisions and state, restart/reopen behavior, declarative backend functions, context bounds, document indexing, provider parsing, and revision conflict behavior. These tests establish the tested code paths, not general reliability under arbitrary model-generated applications.
+
+The live candidate from the single generation run was **not saved**. That run therefore does not prove that its generated data survives leaving the experience, a workspace switch, restart, or revision.
 
 ## Implemented but unverified
 
-- Dirty checkout contains extension, OAuth, Context7, TinyFish, OpenAlex, file-ingestion, and runtime work; end-to-end behavior was not verified in this pass.
-- Experience generation, state, and revision code exists; broad user-task reliability and recovery were not re-evaluated.
-
-- The compact infiniteboard/experience-spec@1 route supports common text, chart, graph, table, image, and code elements; focused tests cover compilation, builder routing, and legacy code fallback.
+- **Workspace lifecycle and isolation:** Workspace create/update/archive/restore; workspace-scoped experience lists, reads, writes and search; per-experience archive/pin and revision restore/fork. There are no Folder entities, workspace clone/delete, or cross-workspace bridges.
+- **Multi-experience operations:** Planner supports current-experience, selected-experience, and workspace scopes. Selected scope accepts up to eight experiences. Workspace planning exposes a compact catalog of at most 100 active experiences and can plan at most eight changes. Candidate revisions are verified and require user approval before batch save. Model-quality across generated multi-app ecosystems has not been measured live.
+- **Experience construction and revision:** Compact experience spec, HTML and multi-file projects; revisions receive prior editable source/state/history; project compiler and browser verifier run before publication. A live multi-application revision workflow has not been demonstrated.
+- **Persistent runtime APIs:** `window.board.ready/save` and `window.infiniteBoardWorkspace` JSON, files, events, manifest and declarative service methods are implemented. Automated persistence/reopen tests pass; real user-created collections through every listed browser/workspace/revision/restart scenario have not been jointly demonstrated in one live generated app.
+- **Declarative relational backend:** Per-workspace SQLite databases and per-experience table namespaces; typed schema, allowlisted operations, validation, bound values, additive migration, and cross-app service contracts. Arbitrary SQL/server code is not supported.
+- **Context graph and live activity:** Each request builds a bounded graph with intent cues, context path, selected evidence, capabilities, previous experience summary where relevant, and source provenance. Progress events reflect actual retrieval/build/verification phases. It is ephemeral and lexical in key parts; it is not a durable recursively learning world model.
+- **File ingestion:** Text, notes, CSV/TSV, logs, code, searchable PDFs, DOCX and PPTX extraction; workspace library uses SQLite FTS5 lexical search with page/section provenance. UI and parsers have automated coverage; broad real-world document robustness is not benchmarked.
+- **Provider selection/routing:** Explicit OpenAI-compatible URL, key, and model environment configuration; local startup defaults to the existing OmniRoute route/model and reads the credential from the protected home-file location when present. No implicit paid fallback.
+- **Figma Make bootstrap:** Repository now has project-specific setup/install/dev/verify/env scripts and an import brief. Shell syntax and the Node version gate passed; `verify` confirmed the running host page and `/api/status`. A Figma Make import and preview have not yet been run.
 
 ## Experimental
 
-- In that single ordinary-request trial, the model chose the HTML/CSS/JavaScript route rather than the compact spec. Token savings and model preference remain unmeasured.
-
-- Source check: the study detail matches Lugtmeijer et al. (2025; N=577; 8-minute Hitchcock clip), but the paper measures age-related neural event timing, not subjective passage of years. The experience hedged this limit but exposed no citation. https://doi.org/10.1038/s42003-025-08792-4
-
-- Context packet reserves bounded graph capacity for retrieved evidence and records evidence as graph nodes. Regression test covers a fixture source.
-- Separate Codex task added a searchable Cline catalog (149 MCP servers, 16 plugins, 38 skills); live catalog/search and the Airtable credential form were verified. No source connection or generation through a connected extension was tested.
+- **Compact experience spec:** Unit tests cover compilation and full-code fallback. In the single live ordinary-prompt run, the model chose full HTML instead; relative token savings and model selection remain unmeasured.
+- **Workspace-level generated ecosystems:** The planner, service manifest, shared storage, cross-app services and batch revisions exist. No controlled set of naturally phrased requests has demonstrated reliable, useful multi-app generation and interoperation.
+- **Generation quality:** One ordinary prompt produced a verified candidate. This does not establish quality or preference over ChatGPT/Claude/Gemini across a task suite.
+- **Autonomous tool use:** Read-only tool discovery/retrieval feeds the context packet. Tool invocation has not been proven for all advertised connectors or by a controlled ordinary-intent benchmark.
 
 ## Not implemented or blocked
 
-- Current npm test: 10/13 pass; the 3 browser-dependent tests fail at launch because the Playwright Chromium executable is absent. No browser binary was installed.
-- Cline directory UI/search is verified; no third-party source connection or invocation is verified. One-click OAuth, local MCP sandbox, MCP Apps rendering, plugin installation, and broad compatibility sampling remain unverified.
-- No demonstrated cross-experience capability registration/composition, persistent procedural accumulation, small-model continuation, or bounded autonomous evolution.
-- No controlled ordinary-request benchmark or model-independent accumulation benchmark yet.
+- Durable evolving knowledge graph, recursive question discovery, model-independent procedural memory, knowledge consolidation, or demonstrated accumulated-intelligence gains.
+- Universal MCP compatibility; local stdio server installation/isolation; MCP Apps rendering; plugin/skill installation and execution. The Cline catalog is searchable; compatible hosted MCP connect paths do not imply universal auth/protocol support. Plugin and skill entries are browse-only.
+- Image/figure extraction, scanned PDF OCR, XLSX ingestion, semantic embedding/vector retrieval, or citation quality guarantees.
+- Workspace cloning/deletion, folders, workspace export/import, cross-device sync, cross-workspace bridges, global user model, or separate per-workspace provider/MCP policy management.
+- General-purpose autonomous continuation/evolution, multi-agent gains, sub-billion model parity, or near-zero inference cost have not been demonstrated.
+- Multi-tenant/hostile-user security hardening. The current runtime is a local single-user system; do not expose it publicly as a multi-tenant service.
+- Figma Make real Git synchronization/push/PR, cloud preview, and access to local data/provider services remain unverified. Figma documentation distinguishes authenticated GitHub workflows (push/PR) from a public URL clone (read-only Git).
+
+## Reproducible checks
+
+From the repository root:
+
+```sh
+npm test
+git diff --check
+```
+
+For local Make smoke verification, run `.figma/make/setup`, `.figma/make/install`, `.figma/make/dev`, then `.figma/make/verify`. These verify the actual local API and page response, not provider availability or external connector authentication. Run one real generation separately only when a configured provider is available and within the user's budget.

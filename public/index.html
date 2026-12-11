@@ -130,13 +130,54 @@
     <div class="command-footer"><span>Open <kbd>↵</kbd></span><span>Navigate <kbd>↑</kbd><kbd>↓</kbd></span><span id="model-label"></span></div>
   </dialog>
 
+  <dialog id="course-library-dialog" aria-labelledby="course-library-title">
+    <div class="course-library-heading"><div><p class="eyebrow">THIS WORKSPACE</p><h2 id="course-library-title">Sources</h2></div><button id="close-course-library" type="button" aria-label="Close sources">×</button></div>
+    <p class="muted">Uploaded materials are indexed locally and can be retrieved in later builds. They stay in this workspace.</p>
+    <div id="course-library-items" aria-live="polite"></div>
+  </dialog>
+
+  <dialog id="target-picker-dialog" aria-labelledby="target-picker-title">
+    <div class="course-library-heading"><div><p class="eyebrow">THIS WORKSPACE</p><h2 id="target-picker-title">Choose experiences</h2></div><button id="close-target-picker" type="button" aria-label="Close experience picker">×</button></div>
+    <p class="muted">Select the experiences InfiniteBoard may inspect and update for this request.</p>
+    <div id="target-picker-items" class="target-picker-items" aria-live="polite"></div>
+    <div class="target-picker-actions"><button id="cancel-target-picker" type="button">Cancel</button><button id="apply-target-picker" type="button">Use selection</button></div>
+  </dialog>
+
+  <dialog id="operation-response-dialog" aria-labelledby="operation-response-title">
+    <div class="course-library-heading"><div><p class="eyebrow">WORKSPACE RESPONSE</p><h2 id="operation-response-title">Review</h2></div><button id="close-operation-response" type="button" aria-label="Close response">×</button></div>
+    <div id="operation-response-text" class="operation-response-text"></div>
+  </dialog>
+
+  <dialog id="operation-confirmation-dialog" aria-labelledby="operation-confirmation-title">
+    <div class="course-library-heading"><div><p class="eyebrow">REVIEW CHANGES</p><h2 id="operation-confirmation-title">Apply workspace changes?</h2></div><button id="close-operation-confirmation" type="button" aria-label="Cancel changes">×</button></div>
+    <p class="operation-request-label">Your request</p>
+    <div id="operation-confirmation-request" class="operation-confirmation-request"></div>
+    <div id="operation-confirmation-items" class="operation-confirmation-items" aria-live="polite"></div>
+    <div class="target-picker-actions"><button id="cancel-operation-changes" type="button">Cancel</button><button id="apply-operation-changes" type="button">Apply all</button></div>
+  </dialog>
+
   <footer>
     <form id="prompt-form">
       <button id="add-source-files" class="attach-button" type="button" aria-label="Attach context" title="Attach context">+</button>
-      <input id="source-files-input" type="file" multiple hidden accept=".txt,.md,.markdown,.csv,.tsv,.log,.jsonl,.yaml,.yml,.xml,.py,.js,.mjs,.ts,.tsx,.jsx,.sql,.toml,.ini,.sh,.ipynb,.pdf,application/pdf">
+      <input id="source-files-input" type="file" multiple hidden accept=".txt,.md,.markdown,.csv,.tsv,.log,.jsonl,.yaml,.yml,.xml,.py,.js,.mjs,.ts,.tsx,.jsx,.sql,.toml,.ini,.sh,.ipynb,.pdf,.docx,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation">
       <input id="prompt" placeholder="Describe something to create or change…" required maxlength="10000" autocomplete="off">
+      <select id="revision-mode" aria-label="Revision action" hidden>
+        <option value="update">Add or change in this app</option>
+        <option value="rework">Rework this app</option>
+        <option value="copy">Create a separate copy</option>
+      </select>
       <button id="generate" type="submit">Create</button>
       <button id="cancel" type="button" hidden>Cancel</button>
+      <div id="scope-controls">
+        <label for="operation-scope">Act on</label>
+        <select id="operation-scope" aria-label="Operation scope">
+          <option value="experience">Current experience</option>
+          <option value="selection">Selected experiences</option>
+          <option value="workspace">Current workspace</option>
+        </select>
+        <button id="choose-targets" type="button" hidden>Choose experiences</button>
+        <span id="selected-target-count" aria-live="polite"></span>
+      </div>
       <div id="source-files-list" aria-live="polite"></div>
     </form>
     <div class="footer-status"><div id="notice" role="status"></div><span id="provider-status"></span></div>

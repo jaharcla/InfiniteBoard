@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-exec bash scripts/start-local.sh
+PORT="${PORT:-5173}" exec bash scripts/start-local.sh

@@ -20,13 +20,33 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
   };
   for(const item of CONTEXT_PATH)addPath(item);
   const root=pathNodes.get('intention');
-  const seeds=spans(prompt);const sourceCandidates=[],sourceEvidence=[],sourceFileNodes=[];for(const [fileIndex,file] of sourceFiles.entries()){const fileNode=add('source_file',file.name+' ('+(fileIndex+1)+')',{name:file.name,mediaType:file.type||'text/plain',untrusted:true});sourceFileNodes[fileIndex]=fileNode;if(fileNode)edge(pathNodes.get('user-provided-source-files'),fileNode,'contains','user-file');for(let offset=0,chunk=0;offset<file.text.length;offset+=3850,chunk++){const text=file.text.slice(offset,offset+4200).trim();if(!text)continue;const lower=text.toLowerCase(),score=seeds.reduce((total,seed)=>total+Number(lower.includes(seed.text.toLowerCase())),0);sourceCandidates.push({fileIndex,file,chunk,text,score})}}sourceCandidates.sort((a,b)=>b.score-a.score||a.fileIndex-b.fileIndex||a.chunk-b.chunk);for(const item of sourceCandidates.slice(0,8)){const fileNode=sourceFileNodes[item.fileIndex];if(!fileNode)continue;const label=item.file.name+' ('+(item.fileIndex+1)+') excerpt '+(item.chunk+1),excerptNode=add('source_file_excerpt',label,{text:item.text,source:item.file.name,untrusted:true});if(!excerptNode)continue;edge(fileNode,excerptNode,'contains','user-file');edge(excerptNode,pathNodes.get('relevant-knowledge-data'),'supports','context-tree');sourceEvidence.push({text:item.text,source:item.file.name+' excerpt '+(item.chunk+1),capability:'User-provided source files',untrusted:true})}
+  const seeds=spans(prompt),sourceCandidates=[],sourceEvidence=[],sourceFileNodes=[];
+  for(const [fileIndex,file] of sourceFiles.entries()){
+    const fileNode=add('source_file',file.name+' ('+(fileIndex+1)+')',{name:file.name,mediaType:file.type||'text/plain',untrusted:true});
+    sourceFileNodes[fileIndex]=fileNode;
+    if(fileNode)edge(pathNodes.get('user-provided-source-files'),fileNode,'contains','user-file');
+    const blocks=Array.isArray(file.pages)&&file.pages.length?file.pages.map(item=>({page:item.page??null,section:item.section||null,text:item.text||''})):[{page:null,section:null,text:file.text||''}];
+    for(const block of blocks)for(let offset=0,chunk=0;offset<block.text.length;offset+=3850,chunk++){
+      const text=block.text.slice(offset,offset+4200).trim();if(!text)continue;
+      const lower=text.toLowerCase(),score=seeds.reduce((total,seed)=>total+Number(lower.includes(seed.text.toLowerCase())),0);
+      sourceCandidates.push({fileIndex,file,page:block.page,section:block.section,chunk,text,score});
+    }
+  }
+  sourceCandidates.sort((a,b)=>b.score-a.score||a.fileIndex-b.fileIndex||(a.page||0)-(b.page||0)||a.chunk-b.chunk);
+  for(const item of sourceCandidates.slice(0,8)){
+    const fileNode=sourceFileNodes[item.fileIndex];if(!fileNode)continue;
+    const source=item.file.name+(item.section?' · '+item.section:'')+(item.page?' · p. '+item.page:'')+' excerpt '+(item.chunk+1);
+    const label=item.file.name+' ('+(item.fileIndex+1)+')'+(item.section?' · '+item.section:'')+(item.page?' · page '+item.page:'')+' excerpt '+(item.chunk+1);
+    const excerptNode=add('source_file_excerpt',label,{text:item.text,source:item.file.name,page:item.page||undefined,section:item.section||undefined,untrusted:true});
+    if(!excerptNode)continue;
+    edge(fileNode,excerptNode,'contains','user-file');edge(excerptNode,pathNodes.get('relevant-knowledge-data'),'supports','context-tree');
+    sourceEvidence.push({text:item.text,source,capability:'User-provided source files',untrusted:true});
+  }
   for(const s of seeds){
     const node=add('span',s.text,{offset:[s.start,s.end]});
     edge(root,node,'mentions','user');
     edge(pathNodes.get('user-intent-preferences'),node,'uses','context-tree');
   }
-  if(modelRoute){const model=add('model',modelRoute,{route:modelRoute});edge(pathNodes.get('available-tools-apis-models'),model,'offers','configuration')}
   if(modelRoute){const model=add('model',modelRoute,{route:modelRoute});edge(pathNodes.get('available-tools-apis-models'),model,'offers','configuration')}
   onProgress({type:'tree',id:'intention',state:'complete',detail:'Request captured.'});
   onProgress({type:'tree',id:'associative-context-engine',state:'active',detail:'Associating the request with available context.'});
@@ -41,8 +61,8 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
     const node=add('observation',JSON.stringify(summary),{source:'experience:'+previous.id,untrusted:true});
     edge(pathNodes.get('previous-actions-outcomes'),node,'retrieved_from','store');
   }
-  const score=c=>seeds.reduce((n,s)=>n+Number((c.name+' '+c.description).toLowerCase().includes(s.text.toLowerCase())),0);
-  const eligible=capabilities.filter(c=>c.authorized===true&&c.scope==='read'&&(!c.shouldRetrieve||c.shouldRetrieve({prompt,terms:seeds.map(s=>s.text)})));
+  const score=c=>typeof c.relevanceScore==='function'?Number(c.relevanceScore({prompt,terms:seeds.map(s=>s.text)}))||0:seeds.reduce((n,s)=>n+Number((c.name+' '+c.description).toLowerCase().includes(s.text.toLowerCase())),0);
+  const eligible=capabilities.filter(c=>c.authorized===true&&c.scope==='read'&&(c.shouldRetrieve?c.shouldRetrieve({prompt,terms:seeds.map(s=>s.text)}):score(c)>0));
   const ranked=eligible.sort((a,b)=>score(b)-score(a)).slice(0,maxQueries);
   onProgress({type:'tree',id:'available-tools-apis-models',state:'active',detail:ranked.length+' read-only context sources selected.'});
   const results=await Promise.all(ranked.map(async c=>{
@@ -51,7 +71,8 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
     if(score(c)>0)edge(pathNodes.get('potentially-useful-associations'),cap,'associated_with','association');
     const category=c.name==='Saved experiences'?'existing-experiences-state':'relevant-knowledge-data';
     onProgress({type:'tree',id:category,state:'active',detail:'Searching '+c.name+'.'});
-    let timer;
+    let timer;const started=Date.now();let count=0,failed=false;
+    onProgress({type:'capability',name:c.name,state:'active'});
     try {
       const controller=new AbortController(); const abort=()=>controller.abort();
       signal?.addEventListener('abort',abort,{once:true});
@@ -60,12 +81,12 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
       const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{abort();reject(new Error('timeout'))},sourceTimeoutMs)});
       const data=await Promise.race([Promise.resolve().then(()=>c.retrieve({terms:seeds.map(s=>s.text),prompt,signal:controller.signal})),timeout]);
       signal?.removeEventListener('abort',abort);
-      return {c,cap,data:Array.isArray(data)?data.slice(0,6):[]};
+      const items=Array.isArray(data)?data.slice(0,6):[];count=items.length;return {c,cap,data:items};
     }catch(e){
       const message=String(e?.message||e).toLowerCase();
       const error=/timeout|timed out|abort/.test(message)?'Request timed out or was cancelled':/401|unauthori[sz]ed|authentication/.test(message)?'Provider authentication failed':/403|forbidden/.test(message)?'Provider access denied':'Provider retrieval failed';
-      return {c,cap,error};
-    }finally{clearTimeout(timer)}
+      failed=true;return {c,cap,error};
+    }finally{clearTimeout(timer);onProgress({type:'capability',name:c.name,state:failed?'error':'complete',durationMs:Date.now()-started,resultCount:count})}
   }));
   const evidence=[...sourceEvidence], failures=initialFailures.slice(0,24).map(f=>({capability:String(f.capability||f.server||'MCP discovery').slice(0,120),error:String(f.error||'Unavailable').slice(0,180)}));
   for(const {c,cap,data,error} of results){

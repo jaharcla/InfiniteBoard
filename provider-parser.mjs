@@ -5,18 +5,22 @@ function extract(value,depth=0){
    return text?extract(text,depth+1):null;
  }
  if(typeof value==='object'){
+  if(value.kind==='infiniteboard/response@1'&&typeof value.response==='string'&&value.response.trim())return {kind:value.kind,response:value.response.trim().slice(0,12000)};
+  const strategy=value.revisionStrategy||value.revision?.strategy;
+  const meta=['extend','modify','refactor','rewrite','branch'].includes(strategy)?{revisionStrategy:strategy}:{};
+  if(value.revision?.kind==='infiniteboard/project-patch@1')return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',revision:value.revision,...meta};
    if(value.files&&typeof value.files==='object'&&!Array.isArray(value.files)){
-     return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.entry||'index.html',files:value.files}};
+     return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.entry||'index.html',files:value.files,...(value.backend?{backend:value.backend}:{})},...meta};
    }
    if(value.project&&typeof value.project==='object'&&!Array.isArray(value.project)&&value.project.files&&typeof value.project.files==='object'&&!Array.isArray(value.project.files)){
-     return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.project.entry||'index.html',files:value.project.files}};
+     return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.project.entry||'index.html',files:value.project.files,...(value.project.backend?{backend:value.project.backend}:value.backend?{backend:value.backend}:{})},...meta};
    }
    if(typeof value.html==='string'){
      const doc=extract(value.html,depth+1);
-     if(doc)return {...doc,title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):doc.title};
+     if(doc)return {...doc,...meta,title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):doc.title};
    }
    for(const k of ['candidate','experience','artifact','result','output','content','document','code','body','text','message','data']){
-     if(value[k]!==undefined){const candidate=extract(value[k],depth+1);if(candidate)return candidate}
+     if(value[k]!==undefined){const candidate=extract(value[k],depth+1);if(candidate)return {...candidate,...meta}}
    }
    return null;
  }

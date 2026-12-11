@@ -36,7 +36,17 @@ test('builder repairs an actual failed verifier result and does not publish unve
  const verify=async html=>({ok:html===good,errors:html===good?[]:['broken'],summary:{text:'fixture'}});
  const result=await buildExperience({prompt:'original',context:{},complete,verify});
  assert.equal(calls,2);assert.equal(result.html,good);assert.equal(result.attempts.length,2);assert.match(received[1].content,/broken/);
+ assert.match(received[0].content,/sandboxed opaque-origin iframe/);assert.match(received[0].content,/await window\.board\.ready/);assert.match(received[0].content,/files: list\(prefix,limit\) resolves to metadata only/);assert.match(received[0].content,/Separate API calls are not transactional/);
  await assert.rejects(buildExperience({prompt:'no success',context:{},complete,verify:async()=>({ok:false,errors:['failed']})}),/No verified experience/);
+});
+
+test('builder can answer an inspection request without revising or verifying the experience',async()=>{
+ const project={entry:'index.html',files:{'index.html':'<!doctype html><html><body><h1>Ledger</h1></body></html>'}};let verifierCalls=0,system='';
+ const result=await buildExperience({prompt:'What does this app do?',context:{},previous:{id:'11111111-1111-4111-8111-111111111111',title:'Ledger',project,state:{entries:3}},complete:async messages=>{system=messages[0].content;return {kind:'infiniteboard/response@1',response:'It records and summarizes ledger entries.'}},verify:async()=>{verifierCalls++;return {ok:true,errors:[]}}});
+ assert.equal(result.response,'It records and summarizes ledger entries.');
+ assert.match(system,/does not request software to be created or changed/);
+ assert.equal(verifierCalls,0);
+ assert.equal(result.revision.mode,'response');
 });
 test('Chromium verification exercises real generated controls and observes persisted state',async()=>{
  const html=doc('<h1>Counter</h1><button id="click">Click</button><script>window.board.ready.then(s=>{click.onclick=()=>{window.board.save({n:(s.n||0)+1})}})</script>');

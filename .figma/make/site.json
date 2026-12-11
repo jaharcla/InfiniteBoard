@@ -1,5 +1,5 @@
 {
-  "description": "A project setup and verification tool that prepares imported web apps for live previews and deployment, helping developers confirm their builds are ready.",
+  "description": "InfiniteBoard is a general-purpose AI environment for creating, using, and evolving interactive experiences. Redesign the complete consumer product while preserving its real generation, workspace, persistence, and sandbox runtime.",
   "robots": {
     "index": false
   },

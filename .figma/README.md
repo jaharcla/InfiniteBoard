@@ -4,6 +4,10 @@ This directory contains scripts, configuration, and generated files that Figma
 Make and Code Layers use to install dependencies, run your app, build previews,
 and publish your site.
 
+For this server-backed application, see `../docs/FIGMA_MAKE_HANDOFF.md` for the
+runtime boundaries and `../docs/FIGMA_MAKE_PROMPT.md` for the second product pass.
+The app requires the Express/SQLite runtime and cannot be published as a static site.
+
 Commit this directory to your repository so Figma Make and Code Layers can reuse
 it the next time this repository is imported and start your preview server right
 away, without setting up the project from scratch.

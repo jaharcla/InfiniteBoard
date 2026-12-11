@@ -44,4 +44,6 @@ The agent should proactively discover and selectively retrieve available, author
 Editable Figma concept: https://www.figma.com/design/X4ad5BO7ba9oyS8ZiFjO3V
 Existing illustrative screens (minimal host, light lab, tiny planet) show possible generated experiences, not fixed product screens or required templates. They do not yet demonstrate continuous composition, context retrieval, or branching.
 
-Infrastructure-only work can proceed independently. Do not start feature coding until the user authorizes it after infrastructure handoff.
+## Current implementation status (2026-12-11)
+
+This document remains a product/runtime north-star specification. The current implementation is a sandboxed HTML/CSS/JavaScript experience host with revisioned source snapshots, per-experience state, optional compiled multi-file projects, progressive build events, Playwright verification, and a constrained SQLite-backed workspace runtime. It does not yet implement every proposed agent primitive, arbitrary isolated build workers, all listed integrations, a generic multi-region composition engine, or broad continuation/evolution. See `FIGMA_MAKE_HANDOFF.md` and `CAPABILITY_INVENTORY.md` for verified behavior and limits. Do not treat the acceptance list above as already passed.

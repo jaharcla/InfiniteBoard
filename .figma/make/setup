@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+node -e 'const [major,minor]=process.versions.node.split(".").map(Number);if(!((major===22&&minor>=13)||major>=24)){console.error("InfiniteBoard requires Node 22.13+ or Node 24+.");process.exit(1)}'

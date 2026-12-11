@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {createServer} from 'node:http';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {chromium} from '@playwright/test';
+import {launchBrowser} from '../lib/browser-launcher.mjs';
 import {createStore} from '../store.mjs';
 import {contextPacket,spans} from '../context.mjs';
 import {createApp} from '../server.mjs';
@@ -32,14 +33,53 @@ test('archived experiences can be restored and global search includes older entr
 });
 test('context: verbatim prompt, offsets, provenance, bounds, permissions, failure',async()=>{
  const prompt='Build a photon lab';let forbidden=false;
- const result=await contextPacket(prompt,[{name:'photon source',description:'lab',authorized:true,scope:'read',retrieve:()=>[{text:'a fact',source:'fixture:1'}]},{name:'other',description:'',authorized:true,scope:'read',retrieve:()=>{throw Error('offline')}},{name:'private',description:'photon',authorized:false,scope:'read',retrieve:()=>{forbidden=true;return[]}}],{maxQueries:2,maxNodes:10});
+ const result=await contextPacket(prompt,[{name:'photon source',description:'lab',authorized:true,scope:'read',retrieve:()=>[{text:'a fact',source:'fixture:1'}]},{name:'photon index',description:'',authorized:true,scope:'read',retrieve:()=>{throw Error('offline')}},{name:'private',description:'photon',authorized:false,scope:'read',retrieve:()=>{forbidden=true;return[]}}],{maxQueries:2,maxNodes:10});
  assert.equal(result.originalPrompt,prompt);for(const span of spans(prompt))assert.equal(prompt.slice(span.start,span.end),span.text);assert.equal(forbidden,false);assert.equal(result.evidence[0].source,'fixture:1');assert.ok(result.graph.nodes.some(node=>node.attributes?.type==='evidence'&&node.attributes?.source==='fixture:1'));assert.equal(result.failures.length,1);assert.ok(result.budget.nodes<=10);
 });
-async function server(store,env={}){const srv=createApp(store,env).listen(0,'127.0.0.1');await once(srv,'listening');return {srv,url:'http://127.0.0.1:'+srv.address().port}}
+test('uploaded PDF excerpts preserve page provenance in the active context',async()=>{
+ const result=await contextPacket('Explain mitochondrial ATP production',[],{sourceFiles:[{name:'Cell biology.pdf',type:'application/pdf',pages:[{page:8,text:'Mitochondrial ATP production depends on a proton gradient.'}]}]});
+ assert.equal(result.evidence[0].source,'Cell biology.pdf · p. 8 excerpt 1');assert.equal(result.evidence[0].untrusted,true);assert.ok(result.graph.nodes.some(node=>node.attributes?.type==='source_file_excerpt'&&node.attributes?.page===8));
+});
+test('Office material excerpts preserve section and slide provenance',async()=>{
+ const result=await contextPacket('Explain condensation and water cycle',[],{sourceFiles:[{name:'Science.pptx',type:'application/vnd.openxmlformats-officedocument.presentationml.presentation',pages:[{page:2,section:'Condensation',text:'Water vapor cools and forms clouds.'}]}]});
+ assert.equal(result.evidence[0].source,'Science.pptx · Condensation · p. 2 excerpt 1');
+ assert.ok(result.graph.nodes.some(node=>node.attributes?.type==='source_file_excerpt'&&node.attributes?.page===2&&node.attributes?.section==='Condensation'));
+});
+async function server(store,env={}){const srv=createApp(store,env,{contextDiscovery:{discover:async()=>({capabilities:[],failures:[],servers:[]})}}).listen(0,'127.0.0.1');await once(srv,'listening');return {srv,url:'http://127.0.0.1:'+srv.address().port}}
+test('generation remains available up to its bounded concurrent capacity',async()=>{
+ let active=0,resolveTwo;const two=new Promise(resolve=>resolveTwo=resolve),provider=createServer((_request,response)=>{active++;if(active===2)resolveTwo();response.on('close',()=>active--) });provider.listen(0,'127.0.0.1');await once(provider,'listening');
+ const store=createStore(),{srv,url}=await server(store,{INFINITEBOARD_MODEL_URL:'http://127.0.0.1:'+provider.address().port,INFINITEBOARD_MODEL_KEY:'fixture',INFINITEBOARD_MODEL:'fixture',INFINITEBOARD_MAX_GENERATIONS:'2'}),controllers=[new AbortController(),new AbortController()];
+ try{
+  const pending=controllers.map(controller=>fetch(url+'/api/generate/stream',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'Explain one topic through a useful experience.'}),signal:controller.signal}).catch(()=>{}));
+  let timeout;try{await Promise.race([two,new Promise((_,reject)=>timeout=setTimeout(()=>reject(new Error('Two independent builds did not reach the provider.')),8000))])}finally{clearTimeout(timeout)}
+  const third=await fetch(url+'/api/generate/stream',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'A separate request.'})});assert.equal(third.status,409);
+  controllers.forEach(controller=>controller.abort());await Promise.all(pending);
+ }finally{await new Promise(resolve=>srv.close(resolve));store.close();await new Promise(resolve=>provider.close(resolve))}
+});
+test('invalid saved project returns a client error instead of a hidden persistence 500',async()=>{
+ const store=createStore(),{srv,url}=await server(store);
+ try{const response=await fetch(url+'/api/experiences',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title:'Invalid project',html:'<p>Candidate</p>',sourceTree:{entry:'../index.html',files:{'index.html':'<p>Candidate</p>'}}})});assert.equal(response.status,400);assert.match((await response.json()).error,/Invalid HTML entrypoint/);assert.equal(store.list().length,0)}finally{await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+test('file attachments automatically enter the workspace material library and can be removed',async()=>{
+ const store=createStore(),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'Continue where you left off'}).waitFor();
+  await page.locator('#source-files-input').setInputFiles({name:'Lecture notes.txt',mimeType:'text/plain',buffer:Buffer.from('The citric acid cycle produces electron carriers used by oxidative phosphorylation.')});
+  await page.getByRole('button',{name:'Sources (1)'}).waitFor();assert.equal(store.searchDocuments(store.defaultWorkspaceId,'oxidative phosphorylation').length,1);
+  await page.getByRole('button',{name:'Sources (1)'}).click();await page.getByRole('dialog',{name:'Sources'}).getByText('Lecture notes.txt',{exact:true}).waitFor();await page.getByRole('dialog',{name:'Sources'}).getByRole('button',{name:'Remove',exact:true}).click();await page.getByRole('button',{name:'Sources (0)'}).waitFor();assert.deepEqual(store.searchDocuments(store.defaultWorkspaceId,'oxidative phosphorylation'),[]);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+test('older running servers explain unavailable persistent indexing without breaking the start screen',async()=>{
+ const store=createStore(),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.route('**/api/workspace/documents',route=>route.fulfill({status:404,contentType:'application/json',body:'{"error":"Not found"}'}));await page.goto(url);
+  await page.getByRole('button',{name:'Sources unavailable'}).waitFor();await page.getByRole('button',{name:'Sources unavailable'}).click();await page.getByText(/Persistent indexing is unavailable until the updated local server is loaded/).waitFor();assert.equal(await page.getByRole('heading',{name:'What should take shape?'}).count(),1);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
 test('UI archive restore and command navigation',async()=>{
  const store=createStore(),experience=store.save({title:'Archive fixture',html:'<!doctype html><html><body><h1>Archive fixture</h1></body></html>',prompt:'Archive fixture'}),{srv,url}=await server(store);let browser;
  try{
-  browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'Continue where you left off'}).waitFor();
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'Continue where you left off'}).waitFor();
   await page.keyboard.press('Control+k');const search=page.locator('#command-search-input'),rows=page.locator('#command-results .command-row');await search.fill('');await rows.nth(1).waitFor();await search.press('ArrowDown');assert.equal(await rows.nth(0).evaluate(row=>row===document.activeElement),true);await page.keyboard.press('ArrowDown');assert.equal(await rows.nth(1).evaluate(row=>row===document.activeElement),true);await page.keyboard.press('Escape');
   await page.getByRole('button',{name:/Archive fixture/}).click();await page.getByText('Controls',{exact:true}).click();await page.getByRole('button',{name:'Archive experience'}).click();await page.locator('#saved .library-empty').waitFor();
   await page.getByRole('button',{name:'Show archived'}).click();await page.getByRole('button',{name:/Archive fixture/}).click();await page.getByText('No archived experiences').waitFor();assert.equal(store.listArchivedForWorkspace(store.defaultWorkspaceId).length,0);await page.getByRole('button',{name:'Show active'}).click();await page.getByRole('button',{name:/Archive fixture/}).waitFor();assert.ok(store.listForWorkspace().some(item=>item.id===experience.id));
@@ -51,7 +91,7 @@ test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sa
  const absent=await fetch(url+'/api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'something'})});assert.equal(absent.status,503);
  const html=example+'<output id="isolation"></output><output id="shared"></output><script>try{parent.document.body;isolation.textContent="unsafe"}catch{isolation.textContent="isolated"}fetch("/api/status").then(()=>isolation.textContent="network unsafe").catch(()=>{});window.infiniteBoardWorkspace.put("fixture","shared",{n:7}).then(()=>window.infiniteBoardWorkspace.get("fixture","shared")).then(row=>shared.textContent=row.value.n)</script>';
  const x=store.save({title:'Browser fixture',html});
- browser=await chromium.launch({headless:true});const page=await browser.newPage(),pageErrors=[];page.on('pageerror',error=>pageErrors.push(error.message));await page.goto(url);await page.getByRole('button',{name:'Browser fixture'}).click();
+ browser=await launchBrowser({headless:true});const page=await browser.newPage(),pageErrors=[];page.on('pageerror',error=>pageErrors.push(error.message));await page.goto(url);await page.getByRole('button',{name:'Browser fixture'}).click();
  const f=page.frameLocator('iframe'),increment=f.getByRole('button',{name:'Increment'}),value=f.locator('#value');await increment.evaluate(element=>new Promise(resolve=>{const check=()=>element.onclick?resolve():requestAnimationFrame(check);check()}));await increment.click();await value.filter({hasText:/^1$/}).waitFor();await increment.click();await value.filter({hasText:/^2$/}).waitFor();
   await f.locator('#value').waitFor();await f.locator('#shared').filter({hasText:'7'}).waitFor();assert.equal(await f.locator('#value').textContent(),'2');assert.equal(await f.locator('#isolation').textContent(),'isolated');assert.equal(store.getData(store.defaultWorkspaceId,'fixture','shared').value.n,7);
  await page.waitForFunction(async id=>(await (await fetch('/api/experiences/'+id)).json()).state.n===2,x.id);
@@ -67,6 +107,18 @@ test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sa
  const research=store.listWorkspaces().find(workspace=>workspace.name==='Research space');assert.equal(store.listForWorkspace(research.id).length,1);assert.equal(store.readForWorkspace(store.listForWorkspace(research.id)[0].id,research.id).context.fixture,true);assert.equal(await page.locator('body.is-building').count(),0);assert.equal(await page.evaluate(()=>window.__sawPartial),true);assert.equal(await page.locator('body[data-unsafe=true]').count(),0);assert.deepEqual(pageErrors,[]);
  await page.keyboard.press('Control+k');await page.locator('#command-search-input').fill('Browser fixture');await page.getByRole('button',{name:/Browser fixture/}).click();await page.frameLocator('iframe').getByRole('heading',{name:'Different layout'}).waitFor();assert.match(await page.getByRole('button',{name:/Personal workspace/}).textContent(),/Personal workspace/);
  }finally{await browser?.close();await new Promise(r=>srv.close(r));store.close()}
+});
+
+test('verified candidate remains reviewable and retryable after a temporary save failure',async()=>{
+ const store=createStore(),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'Continue where you left off'}).waitFor();
+  const candidate={title:'Recovered candidate',html:'<!doctype html><html><body><h1>Recovered candidate</h1><button>Works</button></body></html>',prompt:'Make a useful experience',context:{build:{verification:{ok:true}}}};
+  await page.route('**/api/generate/stream',route=>route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'start'})+'\n\n'+'data: '+JSON.stringify({type:'complete',candidate,model:'fixture'})+'\n\n'}));
+  let rejectFirst=true;await page.route('**/api/experiences',route=>{if(route.request().method()==='POST'&&rejectFirst){rejectFirst=false;return route.fulfill({status:500,contentType:'application/json',body:'{"error":"Request failed"}'})}return route.continue()});
+  await page.locator('#prompt').fill(candidate.prompt);await page.locator('#generate').click();await page.getByRole('button',{name:'Review unsaved candidate'}).waitFor();assert.equal(store.list().length,0);
+  await page.getByRole('button',{name:'Review unsaved candidate'}).click();assert.match(await page.locator('#editor').inputValue(),/Recovered candidate/);await page.getByRole('button',{name:'Save revision'}).click();await page.frameLocator('iframe').getByRole('heading',{name:'Recovered candidate'}).waitFor();assert.equal(store.list().length,1);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 
 

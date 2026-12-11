@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+port="${PORT:-5173}"
+url="${FIGMA_MAKE_URL:-http://127.0.0.1:${port}}"
+elapsed=0
+while [ "$elapsed" -lt 120 ]; do
+  if status="$(curl -fsS --max-time 2 "$url/api/status" 2>/dev/null)" \
+    && node -e 'const value=JSON.parse(process.argv[1]);process.exit(value.runtimeVersion===2?0:1)' "$status" \
+    && curl -fsS --max-time 2 "$url/" >/dev/null 2>&1; then
+    exit 0
+  fi
+  sleep 2
+  elapsed=$((elapsed+2))
+done
+printf '%s\n' "InfiniteBoard did not become ready at ${url}." >&2
+exit 1

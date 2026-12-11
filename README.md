@@ -1,2 +1,4 @@
 # InfiniteBoard
-Agent-first infinite canvas for autonomous, executable, editable artifacts.
+An AI-native environment that turns ordinary user intent into useful, interactive, persistent experiences.
+
+The product and runtime boundary for the second Figma Make pass is documented in [`docs/FIGMA_MAKE_HANDOFF.md`](docs/FIGMA_MAKE_HANDOFF.md). See [`docs/FIGMA_MAKE_PROMPT.md`](docs/FIGMA_MAKE_PROMPT.md) for the paste-ready design brief.
