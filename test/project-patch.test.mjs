@@ -56,6 +56,14 @@ test('patches reject stale bases, missing or ambiguous anchors and unsafe change
  assert.equal(updated.files['app.js'],project.files['app.js']);
 });
 
+test('incremental patches cannot swap the app entry or replace it through many small edits',()=>{
+ const replacement={kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(project),baseFiles:projectFileHashes(project),entry:'replacement.html',operations:[{op:'create',path:'replacement.html',content:'<!doctype html><html><body><h1>Different app</h1></body></html>'}]};
+ assert.throws(()=>applyProjectPatch(project,replacement),/cannot change the project entrypoint/);
+ const names=Array.from({length:20},(_,index)=>'feature'+String(index).padStart(2,'0')+'tail'),base={entry:'index.html',files:{'index.html':'<!doctype html><html><body><script src="app.js"></script></body></html>','app.js':'const tools={'+names.map(name=>name+':()=>0').join(',')+'};document.body.textContent=Object.keys(tools).join(",");'}};
+ const patch={kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(base),baseFiles:projectFileHashes(base),operations:names.map((name,index)=>({op:'replace',path:'app.js',find:name,replace:'newCapability'+index}))};
+ assert.throws(()=>applyProjectPatch(base,patch),/too much existing source/);
+});
+
 test('backend patches keep existing tables, data columns and services additive',()=>{
  const base={...project,backend:{tables:[{name:'records',columns:[{name:'id',type:'text',primaryKey:true},{name:'value',type:'text'}]}],services:[{name:'recordsApi',functions:[{name:'list',input:{},operation:{type:'select',table:'records',limit:20}}]}]}};
  const patch={kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(base),baseFiles:projectFileHashes(base),operations:[{op:'replace',path:'index.html',find:'Model Lab',replace:'Model Lab v2'}],backend:{tables:[{name:'records',columns:[{name:'id',type:'text',primaryKey:true},{name:'value',type:'text'},{name:'category',type:'text',default:'other'}]}]}};
@@ -66,4 +74,19 @@ test('backend patches keep existing tables, data columns and services additive',
  assert.equal(dropped.backend.tables.length,1);assert.equal(dropped.backend.services.length,1);
  const breaking={kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(updated),baseFiles:projectFileHashes(updated),operations:[{op:'replace',path:'index.html',find:'Model Lab v2',replace:'Model Lab v4'}],backend:{tables:updated.backend.tables,services:[{name:'recordsApi',functions:[{name:'list',input:{requiredFilter:{type:'string'}},operation:{type:'select',table:'records',limit:20}}]}]}};
  assert.throws(()=>applyProjectPatch(updated,breaking),/optional for compatibility/);
+});
+
+test('backend service revisions cannot narrow previously accepted inputs',()=>{
+ const base={entry:'index.html',files:{'index.html':'<html><body><h1>Records</h1></body></html>'},backend:{tables:[{name:'records',columns:[{name:'id',type:'text',primaryKey:true},{name:'value',type:'text'},{name:'amount',type:'real'}]}],services:[{name:'recordsApi',functions:[
+  {name:'search',input:{query:{type:'string'}},operation:{type:'select',table:'records',columns:['id','value'],where:[{column:'value',param:'query',operator:'contains'}],limit:20}},
+  {name:'filter',input:{minimum:{type:'number'},maximum:{type:'number'}},operation:{type:'select',table:'records',where:[{column:'amount',param:'minimum',operator:'gte'},{column:'amount',param:'maximum',operator:'lte'}],limit:20}},
+  {name:'label',input:{value:{type:'string',enum:['a','b','long']}},operation:{type:'select',table:'records',limit:20}}
+ ]}]}};
+ const revise=(fnName,input)=>{const next=structuredClone(base.backend);next.services[0].functions.find(fn=>fn.name===fnName).input=input;return applyProjectPatch(base,{kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(base),baseFiles:projectFileHashes(base),operations:[{op:'replace',path:'index.html',find:'Records',replace:'Records v2'}],backend:next})};
+ assert.throws(()=>revise('search',{query:{type:'string',enum:['rent']}}),/cannot narrow service input/);
+ assert.throws(()=>revise('search',{query:{type:'string',maxLength:80}}),/cannot narrow service input/);
+ assert.throws(()=>revise('filter',{minimum:{type:'number',min:0},maximum:{type:'number'}}),/cannot narrow service input/);
+ assert.throws(()=>revise('filter',{minimum:{type:'number'},maximum:{type:'number',max:100}}),/cannot narrow service input/);
+ assert.throws(()=>revise('label',{value:{type:'string',enum:['a','b'],maxLength:1}}),/cannot narrow service input/);
+ assert.doesNotThrow(()=>revise('label',{value:{type:'string',enum:['a','b','long'],maxLength:4}}));
 });

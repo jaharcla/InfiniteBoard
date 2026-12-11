@@ -94,7 +94,7 @@ export function createApp(store,env=process.env,options={}){
    const now=Date.now(),id=randomUUID();for(const [k,v] of previews)if(v.expires<now)previews.delete(k);for(const [k,v] of serviceSessions)if(v.expires<now)serviceSessions.delete(k);
    while(previews.size>=32)previews.delete(previews.keys().next().value);
    previews.set(id,{...input,workspaceId,expires:now+120000});
-   let serviceSession=null;if(input.experienceId){while(serviceSessions.size>=128)serviceSessions.delete(serviceSessions.keys().next().value);serviceSession=randomUUID();serviceSessions.set(serviceSession,{workspaceId,experienceId:input.experienceId,expires:now+8*60*60*1000,windowStart:now,calls:0})}
+   let serviceSession=null;if(input.experienceId||input.readOnly){while(serviceSessions.size>=128)serviceSessions.delete(serviceSessions.keys().next().value);serviceSession=randomUUID();serviceSessions.set(serviceSession,{workspaceId,experienceId:input.experienceId||null,readOnly:input.readOnly,expires:now+(input.readOnly?2*60*1000:8*60*60*1000),windowStart:now,calls:0})}
    res.json({url:'/preview/'+id,serviceSession,readOnly:input.readOnly});
  });
  app.get('/preview/:id',(req,res)=>{
@@ -241,7 +241,7 @@ app.put('/api/workspace/data',(req,res)=>res.json(store.putData(workspaceIdFor(r
 app.delete('/api/workspace/data',(req,res)=>res.json(store.deleteData(workspaceIdFor(req),req.body?.namespace,req.body?.key)));
 app.get('/api/workspace/events',(req,res)=>res.json(store.listEvents(workspaceIdFor(req),req.query.cursor,req.query.limit)));
 app.post('/api/workspace/events',(req,res)=>res.status(201).json(store.emitEvent(workspaceIdFor(req),req.body||{})));
-app.post('/api/workspace/services/call',(req,res)=>{const input=z.object({session:z.string().uuid(),service:z.string().min(1).max(180),func:z.string().min(1).max(48),input:z.record(z.string(),z.unknown()).optional().default({})}).strict().parse(req.body),session=serviceSessions.get(input.session),now=Date.now();if(!session||session.expires<now){serviceSessions.delete(input.session);return res.status(401).json({error:'Experience capability expired; reload the experience.'})}if(now-session.windowStart>=60000){session.windowStart=now;session.calls=0}if(session.calls>=120)return res.status(429).json({error:'Experience capability rate limit reached.'});session.calls++;res.json(store.callWorkspaceService(session.workspaceId,session.experienceId,input.service,input.func,input.input))});
+app.post('/api/workspace/services/call',(req,res)=>{const input=z.object({session:z.string().uuid(),service:z.string().min(1).max(180),func:z.string().min(1).max(48),input:z.record(z.string(),z.unknown()).optional().default({})}).strict().parse(req.body),session=serviceSessions.get(input.session),now=Date.now();if(!session||session.expires<now){serviceSessions.delete(input.session);return res.status(401).json({error:'Experience capability expired; reload the experience.'})}if(now-session.windowStart>=60000){session.windowStart=now;session.calls=0}if(session.calls>=120)return res.status(429).json({error:'Experience capability rate limit reached.'});session.calls++;res.json(store.callWorkspaceService(session.workspaceId,session.experienceId,input.service,input.func,input.input,{readOnly:session.readOnly===true}))});
 app.get('/api/experiences',(req,res)=>res.json(store.listForWorkspace(workspaceIdFor(req))));
 app.get('/api/experiences/archived',(req,res)=>res.json(store.listArchivedForWorkspace(workspaceIdFor(req))));
 app.get('/api/search',(req,res)=>res.json(store.globalSearch(req.query.q,req.query.limit)));
@@ -388,7 +388,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   const packet=await buildContext(input.prompt,signal,prior,onProgress,input.sourceFiles,workspaceId);
   onProgress({type:'tree',id:'design-build',state:'active',detail:'Designing the experience from the retrieved context.'});
   const previousProject=await sourceForExperience(prior);
-  const output=await buildExperience({prompt:input.prompt,context:packet,previous:prior?{id:prior.id,title:prior.title,html:previousProject?undefined:prior.html,project:previousProject||undefined,state:prior.state,history:prior.history}:null,revisionMode:input.revisionMode,complete,verify:verifyExperience,signal,onProgress:event=>onProgress({type:'phase',...event})});
+  const output=await buildExperience({prompt:input.prompt,context:packet,previous:prior?{id:prior.id,title:prior.title,html:previousProject?undefined:prior.html,project:previousProject||undefined,state:prior.state,history:prior.history}:null,revisionMode:input.revisionMode,complete,verify:options.verifyExperience||verifyExperience,signal,onProgress:event=>onProgress({type:'phase',...event})});
   if(output.kind==='infiniteboard/response@1')return {response:output.response,model:output.model,route:output.route,usage:output.usage,verification:output.verification};
   let sourceTree=output.source;
   const priorBackend=previousProject?.backend||prior?.sourceTree?.backend;

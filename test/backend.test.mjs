@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import {once} from 'node:events';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -51,6 +52,11 @@ test('generated workspace services persist, compose across apps and remain works
   const workspace=store.defaultWorkspaceId,preview=await fetch(url+'/api/preview',{method:'POST',headers:{'content-type':'application/json','x-infiniteboard-workspace':workspace},body:JSON.stringify({html:'<p>capability probe</p>',nonce:randomUUID(),experienceId:consumer.id})}).then(response=>response.json());
   const called=await fetch(url+'/api/workspace/services/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:preview.serviceSession,service:ledger.id+':ledger',func:'list',input:{}})});
   assert.equal(called.status,200);assert.equal((await called.json())[0].title,'Books');
+  const candidatePreview=await fetch(url+'/api/preview',{method:'POST',headers:{'content-type':'application/json','x-infiniteboard-workspace':workspace},body:JSON.stringify({html:'<p>candidate</p>',nonce:randomUUID(),readOnly:true})}).then(response=>response.json());
+  const candidateRead=await fetch(url+'/api/workspace/services/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:candidatePreview.serviceSession,service:ledger.id+':ledger',func:'list',input:{}})});
+  assert.equal(candidateRead.status,200);assert.equal((await candidateRead.json())[0].title,'Books');
+  const candidateWrite=await fetch(url+'/api/workspace/services/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:candidatePreview.serviceSession,service:ledger.id+':ledger',func:'add',input:{title:'Preview must not save',amount:1}})});
+  assert.equal(candidateWrite.status,403);assert.equal(store.callWorkspaceService(workspace,consumer.id,ledger.id+':ledger','count',{})[0].total,102);
   const foreign=await fetch(url+'/api/workspace/services/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:randomUUID(),service:ledger.id+':ledger',func:'list',input:{}})});assert.equal(foreign.status,401);
  }finally{if(server)await new Promise(resolve=>server.close(resolve));store.close();rmSync(dir,{recursive:true,force:true})}
 });
@@ -63,4 +69,32 @@ test('backend schema publication can be staged and rolled back with its source r
   const reapplied=runtime.apply('workspace-default','11111111-1111-4111-8111-111111111111',backend);
   assert.ok(reapplied.some(change=>change.change==='create-table'));
  }finally{runtime.close()}
+});
+
+test('persistent backend schema and source revisions share one atomic SQLite commit',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ib-publish-')),path=join(dir,'board.sqlite'),store=createStore(path),workspace=store.defaultWorkspaceId,owner='33333333-3333-4333-8333-333333333333',source=project('<!doctype html><html><body><h1>Atomic</h1></body></html>',backend);
+ const backendPath=join(dir,'workspaces',createHash('sha256').update(workspace).digest('hex').slice(0,32)+'.sqlite');
+ try{
+  const runtime=createWorkspaceBackendRuntime(path),sourceDb=new DatabaseSync(path);
+  try{
+   assert.throws(()=>runtime.publish(workspace,[{owner,manifest:backend}],sourceDb,(connection,schema)=>{connection.prepare(`INSERT INTO ${schema}.experiences(id,title,active,updated) VALUES(?,?,NULL,?)`).run(owner,'Atomic failure',Date.now());throw new Error('injected source publication failure')}),/injected source publication failure/);
+   assert.equal(store.listForWorkspace(workspace).some(item=>item.title==='Atomic failure'),false);
+   const db=new DatabaseSync(backendPath);try{assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name GLOB 'ib_*'").get().n,0)}finally{db.close()}
+  }finally{runtime.close();sourceDb.close()}
+  const saved=store.saveForWorkspace(workspace,{title:'Atomic',html:source.files['index.html'],prompt:'Atomic save',context:{},sourceTree:source});
+  assert.equal(store.readForWorkspace(saved.id,workspace).sourceTree.backend.services[0].name,'ledger');
+ }finally{store.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('candidate previews can read workspace services but cannot mutate through them',async()=>{
+ const store=createStore(),workspace=store.defaultWorkspaceId,ledger=store.saveForWorkspace(workspace,{title:'Ledger',html:'<main>Ledger</main>',prompt:'Track spending',context:{},sourceTree:project('<main>Ledger</main>',backend)});let server;
+ try{
+  store.callWorkspaceService(workspace,ledger.id,'ledger','add',{title:'Rent',amount:900});
+  ({server}=await start(store));
+  const preview=await fetch('http://127.0.0.1:'+server.address().port+'/api/preview',{method:'POST',headers:{'content-type':'application/json','x-infiniteboard-workspace':workspace},body:JSON.stringify({html:'<p>candidate</p>',nonce:randomUUID(),readOnly:true})}).then(response=>response.json());
+  const read=await fetch('http://127.0.0.1:'+server.address().port+'/api/workspace/services/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:preview.serviceSession,service:ledger.id+':ledger',func:'list',input:{}})});
+  assert.equal(read.status,200);assert.equal((await read.json())[0].title,'Rent');
+  const write=await fetch('http://127.0.0.1:'+server.address().port+'/api/workspace/services/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:preview.serviceSession,service:ledger.id+':ledger',func:'add',input:{title:'Preview write',amount:1}})});
+  assert.equal(write.status,403);assert.equal(store.callWorkspaceService(workspace,ledger.id,'ledger','count',{})[0].total,1);
+ }finally{if(server)await new Promise(resolve=>server.close(resolve));store.close()}
 });

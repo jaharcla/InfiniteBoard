@@ -51,7 +51,7 @@ test('legacy HTML-only experiences remain incrementally revisable',async()=>{
  const store=createStore(),legacy=store.save({title:'Legacy planner',html:'<!doctype html><html><head><title>Legacy planner</title></head><body><main><h1>Existing plan</h1></main></body></html>',prompt:'A saved planner',context:{}});let sawEditableSource=false;
  const complete=async messages=>{const request=JSON.parse(messages.at(-1).content),previous=request.previous;sawEditableSource=previous?.project?.files?.['index.html']?.includes('Existing plan')===true;return {title:previous.title,revision:{kind:PROJECT_PATCH_KIND,baseHash:previous.patchBase.baseHash,baseFiles:previous.patchBase.files,operations:[{op:'replace',path:'index.html',find:'Existing plan',replace:'Existing plan · revised'}]}}};
  const {srv,url}=await server(store,{INFINITEBOARD_MODEL_URL:'http://model.test/v1',INFINITEBOARD_MODEL_KEY:'configured',INFINITEBOARD_MODEL:'fixture'},{complete,verifyExperience:async html=>({ok:html.includes('Existing plan · revised'),errors:[]})});
- try{const response=await fetch(url+'/api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'Add a concise status to my plan.',experience:legacy.id,expectedRevision:legacy.revision,revisionMode:'update'})}),result=await response.json();assert.equal(response.status,200);assert.equal(sawEditableSource,true);assert.match(result.candidate.html,/Existing plan · revised/);assert.equal(result.candidate.title,'Legacy planner')}finally{await new Promise(resolve=>srv.close(resolve));store.close()}
+ try{const response=await fetch(url+'/api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'Add a concise status to my plan.',experience:legacy.id,expectedRevision:legacy.revision,revisionMode:'update'})}),result=await response.json();assert.equal(response.status,200);assert.equal(sawEditableSource,true);assert.match(result.candidate.html,/Existing plan · revised/);assert.equal(result.candidate.title,'Legacy planner');assert.ok(result.candidate.sourceTree?.files?.['index.html']);store.saveForWorkspace(store.defaultWorkspaceId,{experience:legacy.id,expectedRevision:legacy.revision,title:result.candidate.title,html:result.candidate.html,prompt:'Add a concise status to my plan.',context:result.candidate.context,sourceTree:result.candidate.sourceTree});assert.ok(store.read(legacy.id).sourceTree.files['index.html'].includes('Existing plan · revised'))}finally{await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 test('generation remains available up to its bounded concurrent capacity',async()=>{
  let active=0,resolveTwo;const two=new Promise(resolve=>resolveTwo=resolve),provider=createServer((_request,response)=>{active++;if(active===2)resolveTwo();response.on('close',()=>active--) });provider.listen(0,'127.0.0.1');await once(provider,'listening');
@@ -116,13 +116,24 @@ test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sa
  }finally{await browser?.close();await new Promise(r=>srv.close(r));store.close()}
 });
 
-test('interactive candidate previews can read workspace context but cannot mutate it',async()=>{
- const store=createStore(),{srv,url}=await server(store);let browser;
+test('interactive candidate previews can read workspace context and services but cannot mutate them',async()=>{
+ const store=createStore(),workspace=store.defaultWorkspaceId,serviceProject={
+  entry:'index.html',
+  files:{'index.html':'<!doctype html><html><body><h1>Ledger</h1></body></html>'},
+  backend:{
+   tables:[{name:'entries',columns:[{name:'id',type:'text',primaryKey:true},{name:'title',type:'text',notNull:true},{name:'amount',type:'real',notNull:true}]}],
+   services:[{name:'ledger',functions:[
+    {name:'add',input:{title:{type:'string'},amount:{type:'number'}},operation:{type:'insert',table:'entries',values:{title:'title',amount:'amount'}}},
+    {name:'list',input:{},operation:{type:'select',table:'entries',columns:['id','title','amount'],limit:20}}
+   ]}]
+  }
+ };
+ const ledger=store.saveForWorkspace(workspace,{title:'Ledger',html:serviceProject.files['index.html'],prompt:'Track expenses',context:{},sourceTree:serviceProject});store.callWorkspaceService(workspace,ledger.id,'ledger','add',{title:'Rent',amount:900});const {srv,url}=await server(store);let browser;
  try{
   browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);
-  const previewHtml='<!doctype html><html><body><output id="read"></output><output id="write"></output><script>window.infiniteBoardWorkspace.manifest().then(value=>read.textContent=value.workspace.name);window.infiniteBoardWorkspace.put("candidate","unsafe",{value:true}).then(()=>write.textContent="wrote").catch(error=>write.textContent=error.message)</script></body></html>';
+  const previewHtml='<!doctype html><html><body><output id="read"></output><output id="service"></output><output id="serviceWrite"></output><output id="write"></output><script>window.infiniteBoardWorkspace.manifest().then(async value=>{document.querySelector("#read").textContent=value.workspace.name;const service=value.services.find(item=>item.name==="ledger");const rows=await window.infiniteBoardWorkspace.services.call(service.id,"list",{});document.querySelector("#service").textContent=rows[0]?.title||"empty";await window.infiniteBoardWorkspace.services.call(service.id,"add",{title:"Preview write",amount:1}).then(()=>document.querySelector("#serviceWrite").textContent="wrote").catch(error=>document.querySelector("#serviceWrite").textContent=error.message)});window.infiniteBoardWorkspace.put("candidate","unsafe",{value:true}).then(()=>document.querySelector("#write").textContent="wrote").catch(error=>document.querySelector("#write").textContent=error.message)</script></body></html>';
   await page.evaluate(async html=>{const nonce=crypto.randomUUID(),response=await fetch('/api/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({html,nonce,readOnly:true})}),preview=await response.json(),frame=document.createElement('iframe');frame.title='Candidate probe';frame.setAttribute('sandbox','allow-scripts');frame.src=preview.url;document.body.append(frame)},previewHtml);
-  const candidate=page.frameLocator('iframe[title="Candidate probe"]');await candidate.locator('#read').filter({hasText:'Personal workspace'}).waitFor();await candidate.locator('#write').filter({hasText:/read-only/}).waitFor();assert.equal(store.getData(store.defaultWorkspaceId,'candidate','unsafe'),null);
+  const candidate=page.frameLocator('iframe[title="Candidate probe"]');await candidate.locator('#read').filter({hasText:'Personal workspace'}).waitFor();await candidate.locator('#service').filter({hasText:'Rent'}).waitFor();await candidate.locator('#serviceWrite').filter({hasText:/403/}).waitFor();await candidate.locator('#write').filter({hasText:/read-only/}).waitFor();assert.equal(store.getData(workspace,'candidate','unsafe'),null);assert.equal(store.callWorkspaceService(workspace,ledger.id,'ledger','list',{}).length,1);
  }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 

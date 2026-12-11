@@ -25,7 +25,7 @@ window.addEventListener("message",async event=>{
   if(!workspaceId){event.source.postMessage({infiniteBoardWorkspaceReply:true,requestId:message.requestId,error:"This preview has no registered workspace capability."},"*");return;}
   try{
     const args=message.args||{};let result;
-    if(grant.readOnly&&["put","remove","emit","file-put","file-remove","service-call"].includes(message.method))throw new Error("Candidate previews are read-only until verification and publication complete.");
+    if(grant.readOnly&&["put","remove","emit","file-put","file-remove"].includes(message.method))throw new Error("Candidate previews are read-only until verification and publication complete.");
     if(message.method==="manifest")result=await api("/api/workspace/manifest",workspaceId);
     else if(message.method==="get")result=await api("/api/workspace/data?"+new URLSearchParams({namespace:args.namespace,key:args.key}),workspaceId);
     else if(message.method==="put")result=await api("/api/workspace/data",workspaceId,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(args)});

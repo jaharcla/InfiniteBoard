@@ -108,7 +108,7 @@ function materialize(html){
 }
 async function materializeInteractive(html){
  const epoch=++materializationEpoch;partialPort?.close();partialPort=null;partialFrame?.remove();partialFrame=null;
- const nonce=crypto.randomUUID(),preview=await api('preview',{html,nonce,readOnly:true});if(epoch!==materializationEpoch)return;
+ const nonce=crypto.randomUUID(),preview=await api('preview',{html,nonce,experienceId:current?.id,readOnly:true});if(epoch!==materializationEpoch)return;
  const candidate=document.createElement('iframe');candidate.className='partial-frame interactive-candidate';candidate.title='Interactive candidate preview';candidate.setAttribute('sandbox','allow-scripts');candidate.referrerPolicy='no-referrer';partialFrame=candidate;
  const onReady=event=>{if(epoch!==materializationEpoch||event.source!==candidate.contentWindow||event.data?.type!=='board-ready'||event.data.nonce!==nonce)return;window.removeEventListener('message',onReady);const channel=new MessageChannel();partialPort=channel.port1;partialPort.onmessage=message=>{if(message.data?.type!=='save')return;partialPort.postMessage({type:'save-result',requestId:message.data.requestId,ok:false,error:'Candidate preview changes are not saved until publication.'})};partialPort.start();candidate.contentWindow.postMessage({type:'board-init',nonce},'*',[channel.port2]);partialPort.postMessage({type:'state',data:current?.state||{}})};
  window.addEventListener('message',onReady);setTimeout(()=>window.removeEventListener('message',onReady),10000);candidate.src=preview.url;$('surface').append(candidate);$('surface').hidden=false;document.body.classList.add('has-partial','has-interactive');
