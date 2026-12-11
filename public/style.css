@@ -364,8 +364,11 @@ main{position:relative;z-index:36;isolation:isolate;width:100%;min-width:0;min-h
 #surface{position:relative;min-height:0;overflow:hidden}
 body.is-building #surface iframe{filter:saturate(.84);transition:filter .3s}
 .partial-frame{position:absolute;z-index:8;inset:0;width:100%;height:100%;min-height:65vh;border:0;background:#fff;filter:none!important;animation:partial-reveal .55s cubic-bezier(.2,.8,.2,1)}
+.interactive-candidate{z-index:9;animation:candidate-ready .38s ease-out}
+body.has-interactive #surface:after{content:"Interactive preview · read-only until checks pass";position:absolute;z-index:12;right:14px;top:14px;padding:7px 10px;border:1px solid rgba(255,255,255,.38);border-radius:999px;background:rgba(20,31,25,.82);color:#fff;font-size:10px;font-weight:650;letter-spacing:.02em;box-shadow:0 8px 24px rgba(0,0,0,.15);backdrop-filter:blur(12px)}
 body.has-partial #surface>iframe:not(.partial-frame){filter:saturate(.55) brightness(.9)}
 @keyframes partial-reveal{from{opacity:.35;clip-path:inset(0 0 82% 0)}to{opacity:1;clip-path:inset(0)}}
+@keyframes candidate-ready{from{opacity:.45;transform:scale(.997)}to{opacity:1;transform:scale(1)}}
 #panel{top:76px;bottom:104px;border-color:var(--line);border-radius:16px;box-shadow:var(--shadow)}
 
 footer{position:relative;z-index:35;width:100%;min-width:0;max-width:100%;padding:10px 18px 9px;border-color:var(--line);background:rgba(255,255,255,.96);backdrop-filter:blur(18px)}

@@ -2,6 +2,8 @@
 
 Status: experimental until a contract-guided live generation and synthetic bidirectional round trip pass for the three MS365 apps. Existing MS365 experiences remain unchanged.
 
+Current automated coverage validates contract shape, target assignment, bounded parallel patch generation, isolated browser checks, revision conflicts, and all-or-none source publication. It does **not** execute a real bidirectional round trip across the generated candidates. The UI therefore describes contract flows as planned and candidates as individually checked, not as end-to-end verified.
+
 Multi-application changes use two phases:
 
 1. The planner chooses the smallest set of applications and returns a validated `infiniteboard/shared-integration@1` contract when they exchange data.

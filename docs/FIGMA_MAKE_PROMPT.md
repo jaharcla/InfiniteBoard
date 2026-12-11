@@ -18,7 +18,7 @@ Treat the existing engine and runtime as real product infrastructure. Before cha
 - Preserve `window.board.ready` and awaited `window.board.save(snapshot)` semantics. Save confirmation must mean the server confirmed the write. Generated apps must not rely on iframe localStorage or IndexedDB.
 - Preserve the `window.infiniteBoardWorkspace` bridge: `manifest`, `get`, `put`, `remove`, `emit`, `events`, `files.list/get/put/remove`, and `services.call`. These calls are asynchronous, scoped, and can reject. Keep the documented schemas, size limits, and return behavior intact.
 - Preserve real generated candidate verification, explicit user approval before publishing coordinated edits, expected-revision conflict checks, revision restore/fork behavior, and persistent user data.
-- Preserve the general-purpose generation path: direct responses, compact optional experience specs, complete HTML, and multi-file projects. Do not introduce required app categories, fixed templates, mandatory setup flows, or a constrained widget-only canvas.
+- Preserve the general-purpose generation path: direct responses, complete HTML, and multi-file projects. Do not introduce required app categories, fixed templates, mandatory setup flows, or a constrained widget-only canvas.
 - Never expose provider keys, OAuth tokens, MCP credentials, database files, or privileged server APIs to generated experiences or the Figma source preview.
 
 Read-only route information is in the handoff. If new UX needs an existing route, use it. If the backend lacks a genuinely necessary capability, document that gap and isolate any proposed API change for engineering review instead of silently faking it.

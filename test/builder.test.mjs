@@ -9,7 +9,8 @@ import {createProvider} from '../lib/provider.mjs';
 const doc=(body,title='Lab')=>'<!doctype html><html><head><title>'+title+'</title></head><body>'+body+'</body></html>';
 test('provider wrappers normalize without accepting arbitrary prose or truncated documents',()=>{
  const html=doc('<button>Run</button>');
- for(const value of [html,JSON.stringify({artifact:{name:'x',html}}),JSON.stringify({result:{content:html}}),[{type:'text',text:html}],JSON.stringify({candidate:{title:'x',html}})])assert.equal(parseGeneratedExperience(value).html,html);
+ for(const value of [html,JSON.stringify({title:'x',html}),[{type:'text',text:html}]])assert.equal(parseGeneratedExperience(value).html,html);
+ for(const value of [JSON.stringify({artifact:{name:'x',html}}),JSON.stringify({result:{content:html}}),JSON.stringify({candidate:{title:'x',html}})])assert.throws(()=>parseGeneratedExperience(value),/valid JSON/);
  assert.throws(()=>parseGeneratedExperience({html:'not an app'}),/valid JSON/);
  assert.throws(()=>parseGeneratedExperience('<html><body>unfinished'),/valid JSON/);
 });
@@ -36,7 +37,7 @@ test('builder repairs an actual failed verifier result and does not publish unve
  const verify=async html=>({ok:html===good,errors:html===good?[]:['broken'],summary:{text:'fixture'}});
  const result=await buildExperience({prompt:'original',context:{},complete,verify});
  assert.equal(calls,2);assert.equal(result.html,good);assert.equal(result.attempts.length,2);assert.match(received[1].content,/broken/);
- assert.match(received[0].content,/sandboxed opaque-origin iframe/);assert.match(received[0].content,/await window\.board\.ready/);assert.match(received[0].content,/files: list\(prefix,limit\) resolves to metadata only/);assert.match(received[0].content,/Separate API calls are not transactional/);
+ assert.match(received[0].content,/sandboxed opaque-origin iframe/);assert.match(received[0].content,/await window\.board\.ready/);assert.match(received[0].content,/workspace files/);assert.match(received[0].content,/Separate API calls are not transactional/);assert.match(received[0].content,/Never use localStorage or IndexedDB/);
  await assert.rejects(buildExperience({prompt:'no success',context:{},complete,verify:async()=>({ok:false,errors:['failed']})}),/No verified experience/);
 });
 

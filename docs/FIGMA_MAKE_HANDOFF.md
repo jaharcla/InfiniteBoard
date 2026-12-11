@@ -4,7 +4,7 @@ Snapshot: 2026-12-11
 
 Source of truth: public GitHub repository `jaharcla/InfiniteBoard`, branch `main`
 
-Status: implementation and local regression suite verified; Figma Make import itself has not been run.
+Status: implementation and local regression suite verified. Figma Make bootstrap and the supervised server passed, but the embedded Make Browser session remained unavailable despite a healthy local response; do not treat the embedded preview as verified.
 
 ## Purpose of this handoff
 
@@ -16,7 +16,7 @@ InfiniteBoard is a general-purpose way to communicate with AI. The user states a
 
 - Repository: [github.com/jaharcla/InfiniteBoard](https://github.com/jaharcla/InfiniteBoard)
 - Import the `main` branch. In Figma Make, choose Clone repository and use the public repository URL, or use the authenticated GitHub connection if changes should be pushed or submitted for review. A public URL clone is read-only for Git operations; authenticated GitHub integration is required to push branches or open a PR.
-- The app is a live Express + SQLite application, not a static frontend. `.figma/make/install`, `dev`, `verify`, `env`, and `setup` run the local server on port 5173. There is intentionally no static export or fake-data preview mode.
+- The app is a live Express + SQLite application, not a static frontend. `.figma/make/install` and `dev` install and run the local server on Make's supplied `$PORT`. There is intentionally no static export or fake-data preview mode.
 - A new clone starts with an empty ignored `.data` directory. It does not contain the developer's workspaces, saved experiences, MCP credentials, provider key, or local database.
 - Generation requires a real OpenAI-compatible provider configured through `INFINITEBOARD_MODEL_URL`, `INFINITEBOARD_MODEL_KEY`, and `INFINITEBOARD_MODEL`. The local launcher can use the developer's existing local OmniRoute configuration; a Figma-hosted environment cannot be assumed to reach private/local network services. If provider readiness is false, the app should explain that generation is unavailable rather than simulate it. Never add credentials to Git, generated app code, Figma prompts, screenshots, or handoff files.
 - Experience construction uses Playwright Chromium for real preview verification. The Make install script installs the matching browser after npm dependencies.
@@ -48,7 +48,7 @@ flowchart LR
 ```
 
 - `public/` is the stable host. `server.mjs` serves the UI and API, validates workspace ownership, streams generation progress, compiles projects, creates sandbox previews, and commits confirmed candidates.
-- `lib/builder.mjs` supports direct answers, the compact `infiniteboard/experience-spec@1` representation, complete HTML, and multi-file HTML/CSS/JS projects. The compact form is an optional token-saving route, not a mandatory component catalog. Current supported bundles include React, React DOM, Lucide React, D3, mathjs, and Three.js.
+- `lib/builder.mjs` supports direct answers, complete HTML, and multi-file HTML/CSS/JS projects through one canonical editable-project path. Current supported bundles include React, React DOM, Lucide React, D3, mathjs, and Three.js.
 - `lib/project.mjs` validates and compiles declarative projects with up to 48 text files and 220 KiB combined source. Arbitrary project code remains possible inside the generated experience; its server-side data operations use the constrained declarative backend described below.
 - `lib/provider.mjs` calls only the explicitly configured OpenAI-compatible endpoint and model. No implicit paid-provider fallback is enabled.
 - `store.mjs`, `lib/backend.mjs`, and `lib/document-library.mjs` provide persistence, revision history, workspace data and files, relational service execution, and searchable uploaded documents using SQLite.
@@ -83,6 +83,20 @@ Apps in one workspace share controlled data/services, not unrestricted SQL or on
 - Declarative schemas support text, integer, real, and boolean columns; insert/select/update/delete/aggregate operations; validated filters and bound parameters; additive table/column/index migrations. Arbitrary generated SQL, server code, foreign-key migrations on existing tables, destructive schema changes, and unrestricted custom backend processes are not supported. Per-workspace relational storage is capped at 64 MiB; service results and mutations are bounded to 100 rows, preview capabilities expire after eight hours and allow 120 calls/minute. See [`LOCAL_BACKEND_RUNTIME.md`](LOCAL_BACKEND_RUNTIME.md).
 
 Service calls and ordinary UI logic are deterministic and do not call an LLM. Avoid UI designs that imply every app interaction requires generation.
+
+## Consolidated generation pipeline
+
+Creation, extension, revision, and coordinated operations now share one project compiler and one publication path:
+
+- New HTML output is normalized into an editable project snapshot. Multi-file output remains multi-file.
+- Normal revisions require a hash-checked focused patch. The model receives the entrypoint, referenced dependencies, prompt-relevant files, the full-project base hash, touched-file hashes, bounded relevant state, and three recent revision prompts. Files omitted from model context remain in the project and cannot be silently replaced.
+- Rework and copy remain explicit user actions. A legacy experience without editable source is not reconstructed from compiled HTML for a normal update.
+- The full associative graph is retained for provenance and persistence, but model input uses a compact context containing selected evidence, failures, capabilities, and a structured workspace catalog. Workspace services are no longer embedded in a truncated evidence string.
+- New applications receive relevant workspace applications, schemas, and service signatures in the same model request. The model decides whether reuse is useful; infrastructure does not force an application category or integration.
+- Shared multi-app changes use the validated dynamic integration contract and focused per-target patches. Each candidate is compiled and browser-checked before approval, and approved revisions publish through one revision-checked batch.
+- Streaming HTML remains scriptless while incomplete. Once a complete project compiles, the host shows the actual scripts in the ordinary opaque-origin sandbox with read-only workspace access and non-persistent state. Publication still waits for isolated browser verification and persistence.
+- Provider parsing accepts documented direct responses, patches, projects, and complete HTML. It no longer searches arbitrary nested wrapper keys.
+- Backend table changes and source revisions are staged together. A failed source or coordinated save rolls back uncommitted schema changes. Existing tables, columns, services, and functions remain; existing service inputs cannot be removed or narrowed, and newly added inputs must be optional.
 
 ## Context graph, source retrieval, and integrations
 
@@ -119,9 +133,9 @@ Revision source and saved state are distinct. Restoring/forking source does not 
 
 ## Verification evidence and limits
 
-- Automated regression suite: **51/51 passed** after the coordinated-operation implementation and handoff updates (8.7 seconds). Coverage includes generation parsing/building, provider handling, workspace isolation and operations, relational schemas/services, context/capability bounds, documents, revisions, persistence, and fixture-based multi-app orchestration. The latter does not prove live model generation or real-app interoperability.
+- Automated regression suite: **54/54 passed** after the consolidation pass. Coverage includes strict generation parsing, compact model context, relevant revision-source selection, progressive and read-only functional previews, provider handling, workspace isolation, staged relational schema publication, backward-compatible service evolution, documents, revisions, persistence, and fixture-based multi-app orchestration. The latter does not prove live model generation or real-app interoperability.
 - Local OmniRoute: configured `auto/smart` route authenticated successfully and was used for a live request. One ordinary-intent generation produced an unsaved candidate, streamed progress, passed the Playwright browser verifier, and showed a visible range-control effect. In that run the first stream event arrived at 68 ms, materialization began at about 9.5 s, and completion took about 64 s. The candidate was **not saved**, so this does not prove persistence of that generated experience.
-- Existing persistence, workspace authorization, and coordinated revision paths have deterministic automated tests. End-to-end model-generated cross-app collaboration, user-created records through process restart and revision, multiple concurrent workspace usage, OAuth consent completion, real third-party tool invocation, and Figma Make startup remain unverified.
+- Existing persistence, workspace authorization, and coordinated revision paths have deterministic automated tests. End-to-end model-generated cross-app collaboration, user-created records through process restart and revision, multiple concurrent workspace usage, OAuth consent completion, real third-party tool invocation, and the embedded Figma Make Browser remain unverified.
 - Browser verification checks sandbox rendering, console errors, and representative controls. It is a bounded smoke check, not formal proof of security or complete functional correctness.
 - The local runtime is designed for one trusted local user. It is not hardened as a hostile multi-tenant service. Keep `.data` protected and do not expose the server publicly without an independent security design.
 
@@ -142,3 +156,15 @@ The five examples in prior product briefs are capability illustrations, not temp
 Start by using the live host as a consumer, not by assuming the existing navigation is right. Explore an empty install, one saved experience, a workspace with several apps, a generation with attached sources, a direct question, a revision, a workspace-wide request, an unavailable provider, and a failed or interrupted operation. Identify which parts should be visible, progressive, contextual, or out of the way. Keep familiar controls for workspace identity, current app, save/revision status, permissions, cancellation, provider availability, and recovery even if the overall navigation changes.
 
 Judge proposed changes against working real routes and contracts. Add or change interaction design freely when it preserves these behaviors; ask the engineering owner before changing persisted shapes, provider/auth flows, API semantics, generated iframe privileges, or the runtime contracts.
+
+## Live-provider work remaining
+
+Codex should test, with an explicitly configured provider and bounded budget:
+
+1. A new application that discovers and reuses a compatible existing workspace service without being told its service id.
+2. A small extension to a large multi-file application, confirming the returned patch touches only selected files and preserves state and unrelated behavior.
+3. A schema addition with an optional service input, followed by reopen and deterministic data reads.
+4. A selected two-application request that produces a shared contract, focused patches, user approval, and real bidirectional data exchange after publication.
+5. Progressive raw HTML, multi-file, and revision-patch generation, confirming that the interactive candidate appears before verification without mutating workspace data.
+
+The individual candidates and contract shape are automated and tested. Reliable model choice, generated integration correctness, bidirectional cross-app behavior, connector authentication, and latency/quality under the live provider remain unverified.

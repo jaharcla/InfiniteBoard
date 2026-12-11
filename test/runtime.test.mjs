@@ -110,6 +110,16 @@ test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sa
  }finally{await browser?.close();await new Promise(r=>srv.close(r));store.close()}
 });
 
+test('interactive candidate previews can read workspace context but cannot mutate it',async()=>{
+ const store=createStore(),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);
+  const previewHtml='<!doctype html><html><body><output id="read"></output><output id="write"></output><script>window.infiniteBoardWorkspace.manifest().then(value=>read.textContent=value.workspace.name);window.infiniteBoardWorkspace.put("candidate","unsafe",{value:true}).then(()=>write.textContent="wrote").catch(error=>write.textContent=error.message)</script></body></html>';
+  await page.evaluate(async html=>{const nonce=crypto.randomUUID(),response=await fetch('/api/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({html,nonce,readOnly:true})}),preview=await response.json(),frame=document.createElement('iframe');frame.title='Candidate probe';frame.setAttribute('sandbox','allow-scripts');frame.src=preview.url;document.body.append(frame)},previewHtml);
+  const candidate=page.frameLocator('iframe[title="Candidate probe"]');await candidate.locator('#read').filter({hasText:'Personal workspace'}).waitFor();await candidate.locator('#write').filter({hasText:/read-only/}).waitFor();assert.equal(store.getData(store.defaultWorkspaceId,'candidate','unsafe'),null);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
 test('verified candidate remains reviewable and retryable after a temporary save failure',async()=>{
  const store=createStore(),{srv,url}=await server(store);let browser;
  try{

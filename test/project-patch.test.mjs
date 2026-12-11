@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyProjectPatch,projectFileHashes,projectSourceHash,PROJECT_PATCH_KIND} from '../lib/project.mjs';
-import {buildExperience} from '../lib/builder.mjs';
+import {buildExperience,selectRevisionSource} from '../lib/builder.mjs';
 import {parseGeneratedExperience} from '../provider-parser.mjs';
 
 const project={entry:'index.html',files:{'index.html':'<!doctype html><html><head><title>Model Lab</title></head><body><main><button id="train">Train</button><output id="steps">0</output></main><script src="app.js"></script></body></html>','app.js':'const train=document.querySelector("#train");const steps=document.querySelector("#steps");train.addEventListener("click",()=>steps.value=Number(steps.value)+1);','style.css':'main{max-width:48rem;margin:auto}button{padding:1rem}','training-data.json':JSON.stringify({weights:Array(600).fill(0.123456)})}};
@@ -36,6 +36,14 @@ test('updates without an editable project stop instead of reconstructing from co
  assert.equal(called,false);
 });
 
+test('large revisions send relevant source and hashes without duplicating the whole project',()=>{
+ const large={entry:'index.html',files:{'index.html':'<!doctype html><html><body><script src="app.js"></script></body></html>','app.js':'import "./core.js";\\nconst calendarFeature=true;','core.js':'export const core=true;',...Object.fromEntries(Array.from({length:8},(_,index)=>['archive-'+index+'.js','export const archive'+index+'="'+('x'.repeat(18000))+'";']))}};
+ const selected=selectRevisionSource(large,'Add a calendar feature',{maxBytes:50000});
+ assert.deepEqual(Object.keys(selected.files).sort(),['app.js','core.js','index.html']);
+ assert.equal(selected.omittedFiles.length,8);
+ assert.ok(selected.omittedFiles.every(item=>!Object.hasOwn(item,'content')));
+});
+
 test('patches reject stale bases, missing or ambiguous anchors and unsafe changes',()=>{
  const patch=(operations,base=project)=>({kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(base),baseFiles:projectFileHashes(base),operations});
  assert.throws(()=>applyProjectPatch(project,{...patch([{op:'replace',path:'index.html',find:'Train',replace:'Learn'}]),baseHash:'stale'}),error=>error.code==='STALE_PATCH');
@@ -56,4 +64,6 @@ test('backend patches keep existing tables, data columns and services additive',
  assert.equal(updated.backend.services[0].functions[0].name,'list');
  const dropped=applyProjectPatch(updated,{kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(updated),baseFiles:projectFileHashes(updated),operations:[{op:'replace',path:'index.html',find:'Model Lab v2',replace:'Model Lab v3'}],backend:{tables:[],services:[]}});
  assert.equal(dropped.backend.tables.length,1);assert.equal(dropped.backend.services.length,1);
+ const breaking={kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(updated),baseFiles:projectFileHashes(updated),operations:[{op:'replace',path:'index.html',find:'Model Lab v2',replace:'Model Lab v4'}],backend:{tables:updated.backend.tables,services:[{name:'recordsApi',functions:[{name:'list',input:{requiredFilter:{type:'string'}},operation:{type:'select',table:'records',limit:20}}]}]}};
+ assert.throws(()=>applyProjectPatch(updated,breaking),/optional for compatibility/);
 });

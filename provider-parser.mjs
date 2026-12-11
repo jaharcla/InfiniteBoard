@@ -19,9 +19,6 @@ function extract(value,depth=0){
      const doc=extract(value.html,depth+1);
      if(doc)return {...doc,...meta,title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):doc.title};
    }
-   for(const k of ['candidate','experience','artifact','result','output','content','document','code','body','text','message','data']){
-     if(value[k]!==undefined){const candidate=extract(value[k],depth+1);if(candidate)return {...candidate,...meta}}
-   }
    return null;
  }
  if(typeof value!=='string'||value.length>500000)return null;
@@ -29,7 +26,7 @@ function extract(value,depth=0){
  const fences=String.fromCharCode(96,96,96);
  let body=t;
  if(t.startsWith(fences)&&t.endsWith(fences)&&t.includes('\n'))body=t.slice(t.indexOf('\n')+1,-3).trim();
- try{const parsed=JSON.parse(body);if(parsed!==body){const doc=extract(parsed,depth+1);if(doc)return doc}}catch{}
+ try{const parsed=JSON.parse(body);if(parsed!==body)return extract(parsed,depth+1)}catch{}
  const start=body.search(/<!doctype\s+html|<html[\s>]/i);
  const end=body.toLowerCase().lastIndexOf('</html>');
  if(start>=0&&end>start){

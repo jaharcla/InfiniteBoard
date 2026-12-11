@@ -66,5 +66,6 @@ test('connection candidates stay workspace-scoped and surface reusable services 
   assert.equal(candidates[0].services[0].name,'calendar');
   assert.equal(candidates.some(item=>item.id===privateApp.id),false);
   assert.equal(Object.hasOwn(candidates[0],'html'),false);
+  assert.equal(store.workspaceContext(store.defaultWorkspaceId,'completely unrelated request').services[0].name,'calendar');
  }finally{store.close()}
 });

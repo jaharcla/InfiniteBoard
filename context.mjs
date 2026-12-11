@@ -3,10 +3,25 @@ import {CONTEXT_PATH} from './public/context-path.js';
 import {createHash} from 'node:crypto';
 const id=(type,value)=>createHash('sha256').update(type+'\0'+value.toLowerCase()).digest('hex').slice(0,24);
 const STOP=new Set('a an the i me my to of for and or in on is it be with this that need want help make build create please can you'.split(' '));
+const stateShape=value=>Object.fromEntries(Object.entries(value&&typeof value==='object'&&!Array.isArray(value)?value:{}).slice(0,80).map(([key,item])=>[key,{type:Array.isArray(item)?'array':item===null?'null':typeof item,...(Array.isArray(item)?{items:item.length}:{})}]));
 export function spans(prompt){
   return [...prompt.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu)].filter(m=>!STOP.has(m[0].toLowerCase())).slice(0,12).map(m=>({text:m[0],start:m.index,end:m.index+m[0].length}));
 }
-export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,maxNodes=64,timeoutMs=6500,initialFailures=[],onProgress=()=>{},previous=null,modelRoute=null,sourceFiles=[]}={}){
+export function contextForModel(packet,{includePrevious=false}={}){
+  if(!packet||typeof packet!=='object')return {};
+  return {
+    originalPrompt:packet.originalPrompt,
+    intentTerms:(packet.spans||[]).map(item=>item.text).slice(0,12),
+    evidence:(packet.evidence||[]).slice(0,12),
+    failures:(packet.failures||[]).slice(0,12),
+    capabilities:(packet.capabilities||[]).slice(0,12),
+    workspace:packet.workspace||null,
+    ...(packet.operation?{operation:packet.operation}:{}),
+    modelRoute:packet.modelRoute||null,
+    ...(includePrevious&&packet.previous?{previous:packet.previous}:{})
+  };
+}
+export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,maxNodes=64,timeoutMs=6500,initialFailures=[],onProgress=()=>{},previous=null,modelRoute=null,sourceFiles=[],workspace=null}={}){
   const g=new Graph({type:'directed',multi:false});
   const evidenceReserve=Math.min(Math.max(0,maxQueries),Math.max(0,maxNodes-1));const add=(type,value,extra={})=>{const key=id(type,value);const limit=type==='evidence'?maxNodes:maxNodes-evidenceReserve;if(!g.hasNode(key)&&g.order<limit)g.addNode(key,{type,value,...extra});return g.hasNode(key)?key:null};
   const edge=(a,b,kind,origin)=>{if(a&&b&&a!==b&&!g.hasEdge(a,b))g.addDirectedEdge(a,b,{kind,origin,timestamp:new Date().toISOString(),scope:'session',inferred:origin==='association',confidence:kind==='mentions'?1:0.5})};
@@ -57,7 +72,7 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
   }
   onProgress({type:'tree',id:'previous-actions-outcomes',state:previous?'active':'complete',detail:previous?'Reading the selected experience history and state.':'No previous experience selected.'});
   if(previous){
-    const summary={title:previous.title,prompt:String(previous.prompt||'').slice(0,500),active:previous.active,history:(previous.history||[]).slice(0,5).map(item=>({prompt:item.prompt,created:item.created,hash:item.hash})),state:previous.state||{}};
+    const summary={title:previous.title,prompt:String(previous.prompt||'').slice(0,500),active:previous.active,history:(previous.history||[]).slice(0,5).map(item=>({prompt:item.prompt,created:item.created,hash:item.hash})),stateShape:stateShape(previous.state)};
     const node=add('observation',JSON.stringify(summary),{source:'experience:'+previous.id,untrusted:true});
     edge(pathNodes.get('previous-actions-outcomes'),node,'retrieved_from','store');
   }
@@ -108,5 +123,5 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
   onProgress({type:'tree',id:'available-tools-apis-models',state:'complete',detail:(ranked.length?ranked.map(c=>c.name).join(' · '):'No read-only tools available.')+(modelRoute?' · model route: '+modelRoute:'')});
   onProgress({type:'tree',id:'previous-actions-outcomes',state:'complete',detail:previous?(previous.history?.length||0)+' saved revisions and selected experience state included.':'No previous experience selected.'});
   onProgress({type:'tree',id:'potentially-useful-associations',state:'complete',detail:matched?matched+' lexical associations found between the prompt and available sources.':'No additional source associations found.'});
-  return {originalPrompt:prompt,contextPath:CONTEXT_PATH,modelRoute,spans:seeds,evidence,failures,capabilities:ranked.map(c=>({name:c.name,scope:c.scope})),exploratoryQuestions:['What interaction would best serve the goal?','What alternative framing or reusable implementation would improve it?'],previous:previous?{title:previous.title,active:previous.active,history:(previous.history||[]).slice(0,5),state:previous.state||{}}:null,budget:{queries:ranked.length,nodes:g.order},graph:g.export()};
+  return {originalPrompt:prompt,contextPath:CONTEXT_PATH,modelRoute,spans:seeds,evidence,failures,capabilities:ranked.map(c=>({name:c.name,scope:c.scope})),workspace,previous:previous?{title:previous.title,active:previous.active,history:(previous.history||[]).slice(0,5),stateShape:stateShape(previous.state)}:null,budget:{queries:ranked.length,nodes:g.order},graph:g.export()};
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createMcpContextCapabilities} from '../lib/context-capabilities.mjs';
-import {contextPacket} from '../context.mjs';
+import {contextForModel,contextPacket} from '../context.mjs';
 
 test('connected semantic document MCP tools return source, section and page provenance',async()=>{
  let call;
@@ -32,4 +32,13 @@ test('TinyFish follows one bounded primary-source link for implementation questi
  assert.deepEqual(fetched[1],['https://github.com/example/project']);
  assert.ok(result.some(item=>item.text.includes('genetic algorithm')));
  assert.ok(result.some(item=>item.source.includes('github.com/example/project')));
+});
+
+test('model context keeps structured workspace services without resending execution graphs',async()=>{
+ const workspace={id:'workspace-default',name:'Personal',services:[{id:'ledger:entries',name:'entries',functions:[{name:'list',input:{}}]}]},packet=await contextPacket('Build a spending summary',[],{workspace});
+ const compact=contextForModel(packet);
+ assert.deepEqual(compact.workspace.services,workspace.services);
+ assert.equal(Object.hasOwn(compact,'graph'),false);
+ assert.equal(Object.hasOwn(compact,'contextPath'),false);
+ assert.equal(Object.hasOwn(compact,'previous'),false);
 });
