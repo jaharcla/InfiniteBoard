@@ -10,7 +10,7 @@ window.fetch=(resource,init={})=>{
   new Headers(init.headers||{}).forEach((value,name)=>headers.set(name,value));
   if(url.origin===location.origin&&url.pathname.startsWith("/api/"))headers.set("X-InfiniteBoard-Workspace",active);
   return nativeFetch(resource,{...init,headers}).then(async response=>{
-    if(url.pathname==="/api/preview"&&method==="POST")try{const result=await response.clone().json(),id=String(result?.url||"").match(/\/preview\/([^/?#]+)/)?.[1];if(id){while(previewWorkspaces.size>=128)previewWorkspaces.delete(previewWorkspaces.keys().next().value);previewWorkspaces.set(id,{workspaceId:active,serviceSession:result.serviceSession||null})}}catch{}
+    if(url.pathname==="/api/preview"&&method==="POST")try{const result=await response.clone().json(),id=String(result?.url||"").match(/\/preview\/([^/?#]+)/)?.[1];if(id){while(previewWorkspaces.size>=128)previewWorkspaces.delete(previewWorkspaces.keys().next().value);previewWorkspaces.set(id,{workspaceId:active,serviceSession:result.serviceSession||null,readOnly:result.readOnly===true})}}catch{}
     return response;
   });
 };
@@ -25,6 +25,7 @@ window.addEventListener("message",async event=>{
   if(!workspaceId){event.source.postMessage({infiniteBoardWorkspaceReply:true,requestId:message.requestId,error:"This preview has no registered workspace capability."},"*");return;}
   try{
     const args=message.args||{};let result;
+    if(grant.readOnly&&["put","remove","emit","file-put","file-remove","service-call"].includes(message.method))throw new Error("Candidate previews are read-only until verification and publication complete.");
     if(message.method==="manifest")result=await api("/api/workspace/manifest",workspaceId);
     else if(message.method==="get")result=await api("/api/workspace/data?"+new URLSearchParams({namespace:args.namespace,key:args.key}),workspaceId);
     else if(message.method==="put")result=await api("/api/workspace/data",workspaceId,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(args)});

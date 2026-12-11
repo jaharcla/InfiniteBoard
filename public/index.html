@@ -18,14 +18,16 @@
     </button>
     <span id="name" class="current-name"></span>
     <div class="spacer"></div>
-    <button id="command-button" class="quiet-action" type="button" title="Search and commands (⌘K)">Search</button>
-    <button id="connectors" class="quiet-action" type="button">Sources</button>
+    <button id="command-button" class="quiet-action command-trigger" type="button" title="Search and commands (⌘K)"><span>Search</span><kbd>⌘K</kbd></button>
+    <button id="connectors" class="quiet-action" type="button">Context</button>
+    <button id="connect-current" class="quiet-action" type="button" hidden>Connect</button>
     <details id="app-menu" class="app-menu">
-      <summary aria-label="Experience controls">Controls</summary>
+      <summary aria-label="Experience controls">More</summary>
       <div class="app-menu-popover">
         <button id="source" type="button">Inspect source</button>
         <button id="history" type="button">Revision history</button>
         <button id="retry" type="button">Retry last request</button>
+        <button id="connect-experience" type="button">Connect with another app</button>
         <button id="branch" type="button">Create branch</button>
         <button id="pin-experience" type="button">Pin experience</button>
         <button id="export-experience" type="button">Export experience</button>
@@ -40,9 +42,23 @@
   <main>
     <section id="welcome">
       <div class="welcome-copy">
-        <p class="eyebrow">YOUR PROGRAMMABLE SPACE</p>
-        <h1>What should take shape?</h1>
-        <p class="muted">Express an intention. InfiniteBoard will decide what environment best serves it.</p>
+        <p class="eyebrow">A HOME FOR LIVING SOFTWARE</p>
+        <h1>What do you want to make possible?</h1>
+        <p class="welcome-lede">Start with an ordinary goal. InfiniteBoard can answer directly, shape something useful, or evolve the software already in your workspace.</p>
+        <div class="intention-starters" aria-label="Example intentions">
+          <button type="button" data-intention="Help me think through a decision I’m facing.">Think through a decision</button>
+          <button type="button" data-intention="Make me a useful way to organize this project.">Organize a project</button>
+          <button type="button" data-intention="Turn my notes into something I can explore and use.">Bring notes to life</button>
+        </div>
+        <div id="provider-banner" class="provider-banner" hidden>
+          <span class="status-light" aria-hidden="true"></span>
+          <div><strong>Creation is offline</strong><span>Saved experiences still work. Configure a model provider to ask or build something new.</span></div>
+        </div>
+      </div>
+      <div class="workspace-overview" aria-label="Workspace overview">
+        <div><strong id="experience-count">0</strong><span>active experiences</span></div>
+        <div><strong id="source-count">0</strong><span>indexed sources</span></div>
+        <button id="overview-context" type="button"><strong>Context</strong><span>Manage what InfiniteBoard can draw from</span></button>
       </div>
       <div class="library-heading">
         <div>
@@ -58,6 +74,10 @@
         </div>
       </div>
       <div id="saved"></div>
+      <section id="recent-section" class="recent-section" hidden aria-labelledby="recent-title">
+        <div class="section-rule"><p class="eyebrow">RECENT INTENTIONS</p><h2 id="recent-title">Pick up a thought</h2></div>
+        <div id="recent-intentions" class="recent-intentions"></div>
+      </section>
     </section>
 
     <section id="build-progress" hidden aria-live="polite">
@@ -68,14 +88,20 @@
         <div class="build-status-line">
           <span class="build-orbit" aria-hidden="true"></span>
           <div>
-            <p class="eyebrow">FORMING YOUR ENVIRONMENT</p>
-            <h2 id="build-heading">Understanding what matters</h2>
+            <p class="eyebrow">WORKING ON YOUR INTENTION</p>
+            <h2 id="build-heading">Gathering what matters</h2>
           </div>
+        </div>
+        <div id="build-stage" class="build-stage" aria-hidden="true">
+          <span data-stage="context">Context</span>
+          <span data-stage="build">Build</span>
+          <span data-stage="verify">Check</span>
+          <span data-stage="save">Save</span>
         </div>
         <p id="build-caption" class="muted">Associating your intention with the right context.</p>
         <blockquote id="build-prompt"></blockquote>
         <details id="build-details">
-          <summary>Build details</summary>
+        <summary>See what InfiniteBoard is doing</summary>
           <ol id="build-tree" class="build-tree"></ol>
         </details>
         <button id="review-candidate" type="button" hidden>Inspect saved revision</button>
@@ -113,7 +139,7 @@
       <div class="panel-heading"><h2 id="panel-title">Source</h2><button id="close" type="button" aria-label="Close panel">×</button></div>
       <label for="title">Name</label>
       <input id="title" maxlength="120">
-      <label for="editor">HTML, CSS and JavaScript</label>
+      <label id="source-editor-label" for="editor">HTML, CSS and JavaScript</label>
       <textarea id="editor" spellcheck="false"></textarea>
       <div id="revisions"></div>
       <button id="publish">Save revision</button>
@@ -132,7 +158,7 @@
 
   <dialog id="course-library-dialog" aria-labelledby="course-library-title">
     <div class="course-library-heading"><div><p class="eyebrow">THIS WORKSPACE</p><h2 id="course-library-title">Sources</h2></div><button id="close-course-library" type="button" aria-label="Close sources">×</button></div>
-    <p class="muted">Uploaded materials are indexed locally and can be retrieved in later builds. They stay in this workspace.</p>
+    <p class="muted">Uploaded materials are indexed locally and can inform later requests. They stay inside this workspace.</p>
     <div id="course-library-items" aria-live="polite"></div>
   </dialog>
 
@@ -156,28 +182,43 @@
     <div class="target-picker-actions"><button id="cancel-operation-changes" type="button">Cancel</button><button id="apply-operation-changes" type="button">Apply all</button></div>
   </dialog>
 
+  <dialog id="connection-dialog" aria-labelledby="connection-dialog-title">
+    <div class="course-library-heading"><div><p class="eyebrow">WORK TOGETHER</p><h2 id="connection-dialog-title">Connect this experience</h2></div><button id="close-connection-dialog" type="button" aria-label="Close connection setup">×</button></div>
+    <p class="muted">Choose another workspace experience, then describe the useful relationship. InfiniteBoard will propose focused changes and ask before applying them.</p>
+    <div id="connection-items" class="connection-items" aria-live="polite"></div>
+    <label class="connection-intent-label" for="connection-intent">What should they do together?</label>
+    <textarea id="connection-intent" rows="3" maxlength="1200" placeholder="For example: let this planner turn approved tasks into entries in my calendar"></textarea>
+    <div class="target-picker-actions"><button id="cancel-connection" type="button">Cancel</button><button id="prepare-connection" type="button">Continue in composer</button></div>
+  </dialog>
+
   <footer>
     <form id="prompt-form">
-      <button id="add-source-files" class="attach-button" type="button" aria-label="Attach context" title="Attach context">+</button>
+      <button id="add-source-files" class="attach-button" type="button" aria-label="Add files or context" title="Add files or context">+</button>
       <input id="source-files-input" type="file" multiple hidden accept=".txt,.md,.markdown,.csv,.tsv,.log,.jsonl,.yaml,.yml,.xml,.py,.js,.mjs,.ts,.tsx,.jsx,.sql,.toml,.ini,.sh,.ipynb,.pdf,.docx,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation">
-      <input id="prompt" placeholder="Describe something to create or change…" required maxlength="10000" autocomplete="off">
+      <label class="prompt-field" for="prompt">
+        <span id="composer-title">Ask, make, or change anything</span>
+        <textarea id="prompt" rows="1" placeholder="Describe what you want to make possible…" required maxlength="10000" autocomplete="off"></textarea>
+      </label>
       <select id="revision-mode" aria-label="Revision action" hidden>
         <option value="update">Add or change in this app</option>
         <option value="rework">Rework this app</option>
         <option value="copy">Create a separate copy</option>
       </select>
-      <button id="generate" type="submit">Create</button>
+      <button id="generate" type="submit">Send</button>
       <button id="cancel" type="button" hidden>Cancel</button>
-      <div id="scope-controls">
-        <label for="operation-scope">Act on</label>
-        <select id="operation-scope" aria-label="Operation scope">
-          <option value="experience">Current experience</option>
-          <option value="selection">Selected experiences</option>
-          <option value="workspace">Current workspace</option>
-        </select>
-        <button id="choose-targets" type="button" hidden>Choose experiences</button>
-        <span id="selected-target-count" aria-live="polite"></span>
-      </div>
+      <details id="creation-options" class="creation-options">
+        <summary>Reach &amp; options</summary>
+        <div id="scope-controls">
+          <label for="operation-scope">Use this intention with</label>
+          <select id="operation-scope" aria-label="Operation scope">
+            <option value="experience">This experience</option>
+            <option value="selection">Experiences I choose</option>
+            <option value="workspace">The whole workspace</option>
+          </select>
+          <button id="choose-targets" type="button" hidden>Choose experiences</button>
+          <span id="selected-target-count" aria-live="polite"></span>
+        </div>
+      </details>
       <div id="source-files-list" aria-live="polite"></div>
     </form>
     <div class="footer-status"><div id="notice" role="status"></div><span id="provider-status"></span></div>

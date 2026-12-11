@@ -10,6 +10,7 @@ import {buildExperience} from '../lib/builder.mjs';
 import {parseGeneratedExperience} from '../provider-parser.mjs';
 import {createStore} from '../store.mjs';
 import {createApp} from '../server.mjs';
+import {createWorkspaceBackendRuntime} from '../lib/backend.mjs';
 
 const backend={tables:[{name:'entries',columns:[{name:'id',type:'text',primaryKey:true},{name:'title',type:'text',notNull:true},{name:'amount',type:'real',notNull:true}]}],services:[{name:'ledger',description:'Persistent income and expense entries',functions:[{name:'add',input:{title:{type:'string',maxLength:100},amount:{type:'number'}},operation:{type:'insert',table:'entries',values:{title:'title',amount:'amount'}}},{name:'list',input:{},operation:{type:'select',table:'entries',columns:['id','title','amount'],orderBy:[{column:'title'}],limit:20}},{name:'search',input:{query:{type:'string',maxLength:100}},operation:{type:'select',table:'entries',columns:['id','title','amount'],where:[{column:'title',param:'query',operator:'contains'}],limit:20}},{name:'raise',input:{threshold:{type:'number'},amount:{type:'number'}},operation:{type:'update',table:'entries',values:{amount:'amount'},where:[{column:'amount',param:'threshold',operator:'gt'}],limit:100}},{name:'count',input:{},operation:{type:'aggregate',table:'entries',aggregates:[{fn:'count',column:'id',as:'total'}]}}]}]};
 const project=(html,definition)=>({entry:'index.html',files:{'index.html':html},...(definition?{backend:definition}:{})});
@@ -52,4 +53,14 @@ test('generated workspace services persist, compose across apps and remain works
   assert.equal(called.status,200);assert.equal((await called.json())[0].title,'Books');
   const foreign=await fetch(url+'/api/workspace/services/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:randomUUID(),service:ledger.id+':ledger',func:'list',input:{}})});assert.equal(foreign.status,401);
  }finally{if(server)await new Promise(resolve=>server.close(resolve));store.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('backend schema publication can be staged and rolled back with its source revision',()=>{
+ const runtime=createWorkspaceBackendRuntime(':memory:');
+ try{
+  const staged=runtime.prepare('workspace-default',[{owner:'11111111-1111-4111-8111-111111111111',manifest:backend}]);
+  assert.ok(staged.changes.get('11111111-1111-4111-8111-111111111111').some(change=>change.change==='create-table'));staged.rollback();
+  const reapplied=runtime.apply('workspace-default','11111111-1111-4111-8111-111111111111',backend);
+  assert.ok(reapplied.some(change=>change.change==='create-table'));
+ }finally{runtime.close()}
 });

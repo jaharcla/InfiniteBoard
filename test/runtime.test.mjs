@@ -9,6 +9,7 @@ import {launchBrowser} from '../lib/browser-launcher.mjs';
 import {createStore} from '../store.mjs';
 import {contextPacket,spans} from '../context.mjs';
 import {createApp} from '../server.mjs';
+import {compileProject} from '../lib/project.mjs';
 const example='<h1>Counter</h1><button id="inc">Increment</button><output id="value">0</output><script>window.board.ready.then(s=>{let n=s.n||0;value.textContent=n;inc.onclick=()=>{value.textContent=++n;window.board.save({n})}})</script>';
 test('store revisions, conflict, restore, state, fork and durable reopen',()=>{
  const dir=mkdtempSync(join(tmpdir(),'ib-'));const path=join(dir,'db.sqlite');
@@ -73,7 +74,7 @@ test('older running servers explain unavailable persistent indexing without brea
  const store=createStore(),{srv,url}=await server(store);let browser;
  try{
   browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.route('**/api/workspace/documents',route=>route.fulfill({status:404,contentType:'application/json',body:'{"error":"Not found"}'}));await page.goto(url);
-  await page.getByRole('button',{name:'Sources unavailable'}).waitFor();await page.getByRole('button',{name:'Sources unavailable'}).click();await page.getByText(/Persistent indexing is unavailable until the updated local server is loaded/).waitFor();assert.equal(await page.getByRole('heading',{name:'What should take shape?'}).count(),1);
+  await page.getByRole('button',{name:'Sources unavailable'}).waitFor();await page.getByRole('button',{name:'Sources unavailable'}).click();await page.getByText(/Persistent indexing is unavailable until the updated local server is loaded/).waitFor();assert.equal(await page.getByRole('heading',{name:'What do you want to make possible?'}).count(),1);
  }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 test('UI archive restore and command navigation',async()=>{
@@ -81,8 +82,8 @@ test('UI archive restore and command navigation',async()=>{
  try{
   browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'Continue where you left off'}).waitFor();
   await page.keyboard.press('Control+k');const search=page.locator('#command-search-input'),rows=page.locator('#command-results .command-row');await search.fill('');await rows.nth(1).waitFor();await search.press('ArrowDown');assert.equal(await rows.nth(0).evaluate(row=>row===document.activeElement),true);await page.keyboard.press('ArrowDown');assert.equal(await rows.nth(1).evaluate(row=>row===document.activeElement),true);await page.keyboard.press('Escape');
-  await page.getByRole('button',{name:/Archive fixture/}).click();await page.getByText('Controls',{exact:true}).click();await page.getByRole('button',{name:'Archive experience'}).click();await page.locator('#saved .library-empty').waitFor();
-  await page.getByRole('button',{name:'Show archived'}).click();await page.getByRole('button',{name:/Archive fixture/}).click();await page.getByText('No archived experiences').waitFor();assert.equal(store.listArchivedForWorkspace(store.defaultWorkspaceId).length,0);await page.getByRole('button',{name:'Show active'}).click();await page.getByRole('button',{name:/Archive fixture/}).waitFor();assert.ok(store.listForWorkspace().some(item=>item.id===experience.id));
+  await page.locator('#saved .saved-item').filter({hasText:'Archive fixture'}).click();await page.getByText('More',{exact:true}).click();await page.getByRole('button',{name:'Archive experience'}).click();await page.locator('#saved .library-empty').waitFor();
+  await page.getByRole('button',{name:'Show archived'}).click();await page.locator('#saved .saved-item').filter({hasText:'Archive fixture'}).click();await page.getByText('No archived experiences').waitFor();assert.equal(store.listArchivedForWorkspace(store.defaultWorkspaceId).length,0);await page.getByRole('button',{name:'Show active'}).click();await page.locator('#saved .saved-item').filter({hasText:'Archive fixture'}).waitFor();assert.ok(store.listForWorkspace().some(item=>item.id===experience.id));
  }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sandbox',async()=>{
@@ -98,7 +99,7 @@ test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sa
  await page.getByRole('button',{name:'InfiniteBoard home'}).click();await page.getByRole('button',{name:'Browser fixture'}).click();await page.waitForFunction(()=>!!document.querySelector('iframe'));
  await f.locator('#value').waitFor();for(let i=0;i<30&&(await f.locator('#value').textContent())!=='2';i++)await new Promise(r=>setTimeout(r,50));
  assert.equal(await f.locator('#value').textContent(),'2');
- await page.getByText('Controls',{exact:true}).click();await page.getByRole('button',{name:'Inspect source'}).click();await page.locator('#editor').fill('<h1>Different layout</h1><script>window.board.ready.then(s=>document.body.append("State: "+s.n))</script>');await page.getByRole('button',{name:'Save revision'}).click();await f.getByRole('heading',{name:'Different layout'}).waitFor();assert.equal(store.read(x.id).state.n,2);assert.equal(store.read(x.id).history.length,2);
+ await page.getByText('More',{exact:true}).click();await page.getByRole('button',{name:'Inspect source'}).click();await page.locator('#editor').fill('<h1>Different layout</h1><script>window.board.ready.then(s=>document.body.append("State: "+s.n))</script>');await page.getByRole('button',{name:'Save revision'}).click();await f.getByRole('heading',{name:'Different layout'}).waitFor();assert.equal(store.read(x.id).state.n,2);assert.equal(store.read(x.id).history.length,2);
  await page.getByRole('button',{name:/Personal workspace/}).click();await page.getByLabel('New workspace').fill('Research space');await page.getByRole('button',{name:'Create',exact:true}).click();await page.getByRole('button',{name:/Research space/}).waitFor();assert.equal(await page.getByText('Browser fixture',{exact:true}).count(),0);
  await page.getByRole('button',{name:/Research space/}).click();await page.getByLabel('Description').fill('Independent research experiences');await page.getByRole('button',{name:'Save workspace'}).click();assert.equal(store.listWorkspaces().find(workspace=>workspace.name==='Research space').description,'Independent research experiences');
  const generated='<!doctype html><html><head><title>Ambient fixture</title></head><body><h1>Ambient fixture</h1></body></html>';
@@ -107,6 +108,16 @@ test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sa
  const research=store.listWorkspaces().find(workspace=>workspace.name==='Research space');assert.equal(store.listForWorkspace(research.id).length,1);assert.equal(store.readForWorkspace(store.listForWorkspace(research.id)[0].id,research.id).context.fixture,true);assert.equal(await page.locator('body.is-building').count(),0);assert.equal(await page.evaluate(()=>window.__sawPartial),true);assert.equal(await page.locator('body[data-unsafe=true]').count(),0);assert.deepEqual(pageErrors,[]);
  await page.keyboard.press('Control+k');await page.locator('#command-search-input').fill('Browser fixture');await page.getByRole('button',{name:/Browser fixture/}).click();await page.frameLocator('iframe').getByRole('heading',{name:'Different layout'}).waitFor();assert.match(await page.getByRole('button',{name:/Personal workspace/}).textContent(),/Personal workspace/);
  }finally{await browser?.close();await new Promise(r=>srv.close(r));store.close()}
+});
+
+test('interactive candidate previews can read workspace context but cannot mutate it',async()=>{
+ const store=createStore(),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);
+  const previewHtml='<!doctype html><html><body><output id="read"></output><output id="write"></output><script>window.infiniteBoardWorkspace.manifest().then(value=>read.textContent=value.workspace.name);window.infiniteBoardWorkspace.put("candidate","unsafe",{value:true}).then(()=>write.textContent="wrote").catch(error=>write.textContent=error.message)</script></body></html>';
+  await page.evaluate(async html=>{const nonce=crypto.randomUUID(),response=await fetch('/api/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({html,nonce,readOnly:true})}),preview=await response.json(),frame=document.createElement('iframe');frame.title='Candidate probe';frame.setAttribute('sandbox','allow-scripts');frame.src=preview.url;document.body.append(frame)},previewHtml);
+  const candidate=page.frameLocator('iframe[title="Candidate probe"]');await candidate.locator('#read').filter({hasText:'Personal workspace'}).waitFor();await candidate.locator('#write').filter({hasText:/read-only/}).waitFor();assert.equal(store.getData(store.defaultWorkspaceId,'candidate','unsafe'),null);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 
 test('verified candidate remains reviewable and retryable after a temporary save failure',async()=>{
@@ -118,6 +129,17 @@ test('verified candidate remains reviewable and retryable after a temporary save
   let rejectFirst=true;await page.route('**/api/experiences',route=>{if(route.request().method()==='POST'&&rejectFirst){rejectFirst=false;return route.fulfill({status:500,contentType:'application/json',body:'{"error":"Request failed"}'})}return route.continue()});
   await page.locator('#prompt').fill(candidate.prompt);await page.locator('#generate').click();await page.getByRole('button',{name:'Review unsaved candidate'}).waitFor();assert.equal(store.list().length,0);
   await page.getByRole('button',{name:'Review unsaved candidate'}).click();assert.match(await page.locator('#editor').inputValue(),/Recovered candidate/);await page.getByRole('button',{name:'Save revision'}).click();await page.frameLocator('iframe').getByRole('heading',{name:'Recovered candidate'}).waitFor();assert.equal(store.list().length,1);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('guided connections prepare a scoped request and source edits preserve multi-file projects',async()=>{
+ const store=createStore(),project={entry:'index.html',files:{'index.html':'<!doctype html><html><head><title>Planner</title></head><body><h1>Planner</h1><script src="app.js"></script></body></html>','app.js':'document.body.dataset.ready="true";'}},compiled=await compileProject(project),planner=store.saveForWorkspace(store.defaultWorkspaceId,{title:'Planner',html:compiled.html,prompt:'Plan project tasks',context:{},sourceTree:compiled.source}),calendar=store.saveForWorkspace(store.defaultWorkspaceId,{title:'Calendar',html:'<!doctype html><html><body><h1>Calendar</h1></body></html>',prompt:'Schedule project events',context:{},sourceTree:{entry:'index.html',files:{'index.html':'<!doctype html><html><body><h1>Calendar</h1></body></html>'}}}),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.locator('#saved .saved-item').filter({hasText:'Planner'}).click();
+  await page.getByText('More',{exact:true}).click();await page.getByRole('button',{name:'Connect with another app'}).click();const dialog=page.getByRole('dialog',{name:'Connect this experience'});await dialog.getByText('Calendar',{exact:true}).waitFor();await dialog.getByLabel('What should they do together?').fill('send approved tasks to the calendar');await dialog.getByRole('button',{name:'Continue in composer'}).click();
+  assert.match(await page.locator('#prompt').inputValue(),/Connect Planner with Calendar/);assert.equal(await page.locator('#operation-scope').inputValue(),'selection');await page.getByText('2 selected',{exact:true}).waitFor();
+  await page.getByText('More',{exact:true}).click();await page.getByRole('button',{name:'Inspect source'}).click();assert.equal(await page.getByLabel('Editable source · index.html').inputValue(),project.files['index.html']);await page.getByLabel('Editable source · index.html').fill(project.files['index.html'].replace('<h1>Planner</h1>','<h1>Planner plus</h1>'));await page.getByRole('button',{name:'Save revision'}).click();await page.frameLocator('iframe').getByRole('heading',{name:'Planner plus'}).waitFor();
+  const saved=store.readForWorkspace(planner.id,store.defaultWorkspaceId);assert.equal(saved.sourceTree.files['app.js'],project.files['app.js']);assert.match(saved.sourceTree.files['index.html'],/Planner plus/);assert.equal(saved.state&&typeof saved.state,'object');assert.ok(store.readForWorkspace(calendar.id,store.defaultWorkspaceId));
  }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 
