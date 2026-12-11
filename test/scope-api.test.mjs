@@ -20,7 +20,7 @@ test('workspace scope can answer an inspection request without saving an experie
   assert.equal(response.status,200);
   const frames=(await response.text()).split(/\n\n/).filter(frame=>frame.startsWith('data:')).map(frame=>JSON.parse(frame.slice(5).trim()));
   const complete=frames.find(event=>event.type==='complete');
-  assert.match(plannerSystem,/scope and action planner/);
+  assert.match(plannerSystem,/scope and integration-contract planner/);
   assert.equal(complete.operation.items.length,0);
   assert.equal(complete.operation.response,'Grid publishes the expense totals used by Slidecraft.');
   assert.equal(store.listForWorkspace(store.defaultWorkspaceId).length,0);
