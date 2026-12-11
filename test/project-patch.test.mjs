@@ -21,6 +21,21 @@ test('patch protocol parses and applies a small source edit while preserving unt
  assert.equal(received.previous.patchBase.baseHash,projectSourceHash(project));
 });
 
+test('targeted updates refuse wholesale replacement and progressively reveal the compiled candidate',async()=>{
+ const focused={kind:PROJECT_PATCH_KIND,strategy:'extend',baseHash:projectSourceHash(project),baseFiles:projectFileHashes(project),operations:[{op:'replace',path:'index.html',find:'</main>',replace:'<p id="hint">New focused feature</p></main>'}]},events=[];
+ const result=await buildExperience({prompt:'Add a focused hint.',context:{},previous:{title:'Model Lab',project,state:{}},complete:async()=>({title:'Model Lab',revision:focused}),verify:async()=>({ok:true,errors:[]}),onProgress:event=>events.push(event)});
+ assert.match(result.html,/New focused feature/);
+ assert.ok(events.some(event=>event.phase==='materializing'&&event.complete===true&&event.html.includes('New focused feature')));
+ const wholesale={...focused,operations:[{op:'replace',path:'index.html',find:project.files['index.html'],replace:'<!doctype html><html><body><h1>Different app</h1></body></html>'}]};
+ await assert.rejects(buildExperience({prompt:'Add one small item.',context:{},previous:{title:'Model Lab',project,state:{}},maxAttempts:1,complete:async()=>({title:'Different app',revision:wholesale}),verify:async()=>({ok:true,errors:[]})}),/focused edits/);
+});
+
+test('updates without an editable project stop instead of reconstructing from compiled HTML',async()=>{
+ let called=false;
+ await assert.rejects(buildExperience({prompt:'Add a panel.',context:{},previous:{title:'Legacy',html:'<!doctype html><html><body>Legacy</body></html>',state:{}},complete:async()=>{called=true;return {}},verify:async()=>({ok:true,errors:[]})}),/no safe editable source snapshot/);
+ assert.equal(called,false);
+});
+
 test('patches reject stale bases, missing or ambiguous anchors and unsafe changes',()=>{
  const patch=(operations,base=project)=>({kind:PROJECT_PATCH_KIND,baseHash:projectSourceHash(base),baseFiles:projectFileHashes(base),operations});
  assert.throws(()=>applyProjectPatch(project,{...patch([{op:'replace',path:'index.html',find:'Train',replace:'Learn'}]),baseHash:'stale'}),error=>error.code==='STALE_PATCH');

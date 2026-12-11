@@ -20,12 +20,14 @@
     <div class="spacer"></div>
     <button id="command-button" class="quiet-action command-trigger" type="button" title="Search and commands (⌘K)"><span>Search</span><kbd>⌘K</kbd></button>
     <button id="connectors" class="quiet-action" type="button">Context</button>
+    <button id="connect-current" class="quiet-action" type="button" hidden>Connect</button>
     <details id="app-menu" class="app-menu">
       <summary aria-label="Experience controls">More</summary>
       <div class="app-menu-popover">
         <button id="source" type="button">Inspect source</button>
         <button id="history" type="button">Revision history</button>
         <button id="retry" type="button">Retry last request</button>
+        <button id="connect-experience" type="button">Connect with another app</button>
         <button id="branch" type="button">Create branch</button>
         <button id="pin-experience" type="button">Pin experience</button>
         <button id="export-experience" type="button">Export experience</button>
@@ -90,6 +92,12 @@
             <h2 id="build-heading">Gathering what matters</h2>
           </div>
         </div>
+        <div id="build-stage" class="build-stage" aria-hidden="true">
+          <span data-stage="context">Context</span>
+          <span data-stage="build">Build</span>
+          <span data-stage="verify">Check</span>
+          <span data-stage="save">Save</span>
+        </div>
         <p id="build-caption" class="muted">Associating your intention with the right context.</p>
         <blockquote id="build-prompt"></blockquote>
         <details id="build-details">
@@ -131,7 +139,7 @@
       <div class="panel-heading"><h2 id="panel-title">Source</h2><button id="close" type="button" aria-label="Close panel">×</button></div>
       <label for="title">Name</label>
       <input id="title" maxlength="120">
-      <label for="editor">HTML, CSS and JavaScript</label>
+      <label id="source-editor-label" for="editor">HTML, CSS and JavaScript</label>
       <textarea id="editor" spellcheck="false"></textarea>
       <div id="revisions"></div>
       <button id="publish">Save revision</button>
@@ -172,6 +180,15 @@
     <div id="operation-confirmation-request" class="operation-confirmation-request"></div>
     <div id="operation-confirmation-items" class="operation-confirmation-items" aria-live="polite"></div>
     <div class="target-picker-actions"><button id="cancel-operation-changes" type="button">Cancel</button><button id="apply-operation-changes" type="button">Apply all</button></div>
+  </dialog>
+
+  <dialog id="connection-dialog" aria-labelledby="connection-dialog-title">
+    <div class="course-library-heading"><div><p class="eyebrow">WORK TOGETHER</p><h2 id="connection-dialog-title">Connect this experience</h2></div><button id="close-connection-dialog" type="button" aria-label="Close connection setup">×</button></div>
+    <p class="muted">Choose another workspace experience, then describe the useful relationship. InfiniteBoard will propose focused changes and ask before applying them.</p>
+    <div id="connection-items" class="connection-items" aria-live="polite"></div>
+    <label class="connection-intent-label" for="connection-intent">What should they do together?</label>
+    <textarea id="connection-intent" rows="3" maxlength="1200" placeholder="For example: let this planner turn approved tasks into entries in my calendar"></textarea>
+    <div class="target-picker-actions"><button id="cancel-connection" type="button">Cancel</button><button id="prepare-connection" type="button">Continue in composer</button></div>
   </dialog>
 
   <footer>

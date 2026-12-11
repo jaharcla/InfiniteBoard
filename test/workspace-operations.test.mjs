@@ -53,3 +53,18 @@ test('workspace operation manifests expose compact app summaries, not source cod
   assert.equal(Object.hasOwn(summary,'sourceTree'),false);
  }finally{store.close()}
 });
+
+test('connection candidates stay workspace-scoped and surface reusable services first',()=>{
+ const store=createStore();
+ try{
+  const current=store.saveForWorkspace(store.defaultWorkspaceId,{title:'Project planner',html:page('Planner'),prompt:'Plan project tasks',context:{}});
+  const serviceProject={entry:'index.html',files:{'index.html':page('Calendar')},backend:{tables:[{name:'events',columns:[{name:'id',type:'text',primaryKey:true},{name:'title',type:'text'}]}],services:[{name:'calendar',description:'Calendar events',functions:[{name:'add',input:{title:{type:'string'}},operation:{type:'insert',table:'events',values:{title:'title'}}}]}]}};
+  const calendar=store.saveForWorkspace(store.defaultWorkspaceId,{title:'Project calendar',html:page('Calendar'),prompt:'Schedule project events',context:{},sourceTree:serviceProject});
+  const otherWorkspace=store.createWorkspace({name:'Other'}),privateApp=store.saveForWorkspace(otherWorkspace.id,{title:'Private project',html:page('Private'),prompt:'Private project tasks',context:{}});
+  const candidates=store.connectionCandidatesForWorkspace(current.id,store.defaultWorkspaceId);
+  assert.equal(candidates[0].id,calendar.id);
+  assert.equal(candidates[0].services[0].name,'calendar');
+  assert.equal(candidates.some(item=>item.id===privateApp.id),false);
+  assert.equal(Object.hasOwn(candidates[0],'html'),false);
+ }finally{store.close()}
+});

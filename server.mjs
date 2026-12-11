@@ -247,6 +247,7 @@ app.get('/api/experiences/archived',(req,res)=>res.json(store.listArchivedForWor
 app.get('/api/search',(req,res)=>res.json(store.globalSearch(req.query.q,req.query.limit)));
 app.get('/api/activity',(req,res)=>res.json(store.recentActivity(workspaceIdFor(req),req.query.limit)));
 app.get('/api/experiences/:id',(req,res)=>res.json(store.readForWorkspace(req.params.id,workspaceIdFor(req))));
+app.get('/api/experiences/:id/connections',(req,res)=>res.json(store.connectionCandidatesForWorkspace(req.params.id,workspaceIdFor(req),req.query.limit)));
 app.patch('/api/experiences/:id',(req,res)=>res.json(store.updateExperienceMeta(req.params.id,workspaceIdFor(req),z.object({pinned:z.boolean().optional(),archived:z.boolean().optional(),tags:z.array(z.string()).max(12).optional()}).parse(req.body))));
 app.post('/api/experiences',(req,res,next)=>{try{return res.status(201).json(store.saveForWorkspace(workspaceIdFor(req),payload.parse(req.body)))}catch(error){console.error(JSON.stringify({event:'experience-save-failed',status:error.status||500,code:error.code||'PERSISTENCE'}));next(error)}});
 app.post('/api/experiences/batch',(req,res,next)=>{try{const input=z.object({items:z.array(payload).min(1).max(8)}).parse(req.body);return res.status(201).json({items:store.saveManyForWorkspace(workspaceIdFor(req),input.items)})}catch(error){console.error(JSON.stringify({event:'experience-batch-save-failed',status:error.status||500,code:error.code||'PERSISTENCE'}));next(error)}});
@@ -305,7 +306,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
  });
  const complete=options.complete||createProvider(env);
  const MAX_CONCURRENT_GENERATIONS=Math.max(1,Math.min(3,Number(env.INFINITEBOARD_MAX_GENERATIONS)||2));let activeGenerations=0;
- async function editableHtmlProject(html,backend){
+ async function htmlSourceProject(html,backend){
   if(Buffer.byteLength(html)>220000)return null;
   try{const project=normalizeProject({entry:'index.html',files:{'index.html':html},...(backend?{backend}:{})});await compileProject(project);return project}catch{return null}
  }
@@ -342,8 +343,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   for(let index=0;index<plan.actions.length;index++){
    const action=plan.actions[index],app=action.type==='modify'?appsById.get(action.experienceId):null,target=app?store.readForWorkspace(app.id,workspaceId):null;
    if(action.type==='modify'&&!target)throw Object.assign(new Error('A planned application is no longer available in this workspace.'),{status:404});
-   let previousProject=target?.sourceTree||(target?.context?.project?.files?target.context.project:null);
-   if(target&&!previousProject)previousProject=await editableHtmlProject(target.html);
+   const previousProject=target?.sourceTree||(target?.context?.project?.files?target.context.project:null);
    if(target&&!previousProject)throw Object.assign(new Error('Cannot safely revise '+target.title+': no editable source snapshot is available. No changes were saved.'),{status:409});
    const previous=target?{id:target.id,title:target.title,html:undefined,project:previousProject,state:target.state,history:target.history}:null;
    const targetSummary=app||{title:action.title,prompt:'New application requested by the user.',backend:{tables:[],services:[]}};
@@ -363,7 +363,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
     if(output.kind==='infiniteboard/response@1')throw new Error(targetSummary.title+' returned an answer instead of a change. No applications were saved.');
     const priorBackend=previousProject?.backend;let sourceTree=output.source;
     if(sourceTree&&priorBackend&&!sourceTree.backend)sourceTree={...sourceTree,backend:priorBackend};
-    else if(!sourceTree)sourceTree=await editableHtmlProject(output.html,priorBackend)||undefined;
+    else if(!sourceTree)sourceTree=await htmlSourceProject(output.html,priorBackend)||undefined;
     onProgress({type:'tree',id:'design-build',state:'active',detail:'Verified '+targetSummary.title+'.'});
     return {experience:target?.id,expectedRevision:target?.active,title:target?.title||action.title||output.title,request:action.request,reason:action.reason,html:output.html,prompt:input.prompt,context:{...operationContext,project:output.manifest,build:{model:output.model,route:output.route,usage:output.usage,attempts:output.attempts,revision:output.revision}},sourceTree};
    }catch(error){if(!operationController.signal.aborted)operationController.abort();throw error}
@@ -382,14 +382,13 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   onProgress({type:'tree',id:'intention',state:'complete',detail:'Request received.'});
   const packet=await buildContext(input.prompt,signal,prior,onProgress,input.sourceFiles,workspaceId);
   onProgress({type:'tree',id:'design-build',state:'active',detail:'Designing the experience from the retrieved context.'});
-  let previousProject=prior?.sourceTree||(prior?.context?.project?.files?prior.context.project:null);
-  if(prior&&!previousProject)previousProject=await editableHtmlProject(prior.html);
+  const previousProject=prior?.sourceTree||(prior?.context?.project?.files?prior.context.project:null);
   const output=await buildExperience({prompt:input.prompt,context:packet,previous:prior?{id:prior.id,title:prior.title,html:previousProject?undefined:prior.html,project:previousProject||undefined,state:prior.state,history:prior.history}:null,revisionMode:input.revisionMode,complete,verify:verifyExperience,signal,onProgress:event=>onProgress({type:'phase',...event})});
   if(output.kind==='infiniteboard/response@1')return {response:output.response,model:output.model,route:output.route,usage:output.usage,verification:output.verification};
   let sourceTree=output.source;
   const priorBackend=previousProject?.backend||prior?.sourceTree?.backend;
   if(sourceTree){if(priorBackend&&!sourceTree.backend)sourceTree={...sourceTree,backend:priorBackend}}
-  else sourceTree=await editableHtmlProject(output.html,priorBackend)||undefined;
+  else sourceTree=await htmlSourceProject(output.html,priorBackend)||undefined;
   const candidate=payload.parse({title:output.title,html:output.html,sourceTree,...input,context:{...packet,project:output.manifest,build:{model:output.model,route:output.route,usage:output.usage,attempts:output.attempts,revision:output.revision}}});
   if(signal.aborted)throw new Error('Cancelled');
   onProgress({type:'tree',id:'design-build',state:'complete',detail:'A candidate experience has been generated.'});

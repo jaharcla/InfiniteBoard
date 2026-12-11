@@ -9,6 +9,7 @@ import {launchBrowser} from '../lib/browser-launcher.mjs';
 import {createStore} from '../store.mjs';
 import {contextPacket,spans} from '../context.mjs';
 import {createApp} from '../server.mjs';
+import {compileProject} from '../lib/project.mjs';
 const example='<h1>Counter</h1><button id="inc">Increment</button><output id="value">0</output><script>window.board.ready.then(s=>{let n=s.n||0;value.textContent=n;inc.onclick=()=>{value.textContent=++n;window.board.save({n})}})</script>';
 test('store revisions, conflict, restore, state, fork and durable reopen',()=>{
  const dir=mkdtempSync(join(tmpdir(),'ib-'));const path=join(dir,'db.sqlite');
@@ -118,6 +119,17 @@ test('verified candidate remains reviewable and retryable after a temporary save
   let rejectFirst=true;await page.route('**/api/experiences',route=>{if(route.request().method()==='POST'&&rejectFirst){rejectFirst=false;return route.fulfill({status:500,contentType:'application/json',body:'{"error":"Request failed"}'})}return route.continue()});
   await page.locator('#prompt').fill(candidate.prompt);await page.locator('#generate').click();await page.getByRole('button',{name:'Review unsaved candidate'}).waitFor();assert.equal(store.list().length,0);
   await page.getByRole('button',{name:'Review unsaved candidate'}).click();assert.match(await page.locator('#editor').inputValue(),/Recovered candidate/);await page.getByRole('button',{name:'Save revision'}).click();await page.frameLocator('iframe').getByRole('heading',{name:'Recovered candidate'}).waitFor();assert.equal(store.list().length,1);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('guided connections prepare a scoped request and source edits preserve multi-file projects',async()=>{
+ const store=createStore(),project={entry:'index.html',files:{'index.html':'<!doctype html><html><head><title>Planner</title></head><body><h1>Planner</h1><script src="app.js"></script></body></html>','app.js':'document.body.dataset.ready="true";'}},compiled=await compileProject(project),planner=store.saveForWorkspace(store.defaultWorkspaceId,{title:'Planner',html:compiled.html,prompt:'Plan project tasks',context:{},sourceTree:compiled.source}),calendar=store.saveForWorkspace(store.defaultWorkspaceId,{title:'Calendar',html:'<!doctype html><html><body><h1>Calendar</h1></body></html>',prompt:'Schedule project events',context:{},sourceTree:{entry:'index.html',files:{'index.html':'<!doctype html><html><body><h1>Calendar</h1></body></html>'}}}),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.locator('#saved .saved-item').filter({hasText:'Planner'}).click();
+  await page.getByText('More',{exact:true}).click();await page.getByRole('button',{name:'Connect with another app'}).click();const dialog=page.getByRole('dialog',{name:'Connect this experience'});await dialog.getByText('Calendar',{exact:true}).waitFor();await dialog.getByLabel('What should they do together?').fill('send approved tasks to the calendar');await dialog.getByRole('button',{name:'Continue in composer'}).click();
+  assert.match(await page.locator('#prompt').inputValue(),/Connect Planner with Calendar/);assert.equal(await page.locator('#operation-scope').inputValue(),'selection');await page.getByText('2 selected',{exact:true}).waitFor();
+  await page.getByText('More',{exact:true}).click();await page.getByRole('button',{name:'Inspect source'}).click();assert.equal(await page.getByLabel('Editable source · index.html').inputValue(),project.files['index.html']);await page.getByLabel('Editable source · index.html').fill(project.files['index.html'].replace('<h1>Planner</h1>','<h1>Planner plus</h1>'));await page.getByRole('button',{name:'Save revision'}).click();await page.frameLocator('iframe').getByRole('heading',{name:'Planner plus'}).waitFor();
+  const saved=store.readForWorkspace(planner.id,store.defaultWorkspaceId);assert.equal(saved.sourceTree.files['app.js'],project.files['app.js']);assert.match(saved.sourceTree.files['index.html'],/Planner plus/);assert.equal(saved.state&&typeof saved.state,'object');assert.ok(store.readForWorkspace(calendar.id,store.defaultWorkspaceId));
  }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 
