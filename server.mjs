@@ -28,7 +28,7 @@ const SOURCE_LIMIT=4*1024*1024,MAX_PARALLEL_TARGET_BUILDS=2;
 function generationDiagnostics(error){
  const attempts=error?.attempts||error?.cause?.attempts||[];
  const summarize=provider=>provider?{model:provider.model||null,finishReason:provider.finishReason??null,requestedMaxTokens:provider.requestedMaxTokens??null,responseCharacters:provider.responseCharacters??null,usage:provider.usage??null,...(provider.candidates?{candidates:provider.candidates.slice(0,8)}:{}),...(provider.parseErrors?{parseErrors:provider.parseErrors.slice(0,4)}:{})}:undefined;
- const items=attempts.slice(0,12).map(item=>({attempt:item.attempt,error:String(item.error||'').slice(0,300),...(summarize(item.provider)?{provider:summarize(item.provider)}:{})}));
+ const items=attempts.slice(0,12).map(item=>{const provider=item.provider||(item.model||item.usage?item:undefined),verification=item.verification?{ok:item.verification.ok,errors:(item.verification.errors||[]).slice(0,8),interactionFailures:(item.verification.interactionFailures||[]).slice(0,8),interactions:item.verification.interactions,stateWrites:item.verification.stateWrites}:undefined;return {attempt:item.attempt,...(item.error?{error:String(item.error).slice(0,300)}:{}),...(summarize(provider)?{provider:summarize(provider)}:{}),...(verification?{verification}:{})}});
  const provider=summarize(error?.providerDiagnostics||error?.cause?.providerDiagnostics);
  return {...(provider?{provider}:{}),...(items.length?{attempts:items}:{})};
 }
@@ -424,7 +424,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   }catch(e){send({type:'error',message:'Generation failed; previous revision unchanged. '+String(e.message).slice(0,200),...generationDiagnostics(e)})}
   finally{if(!res.writableEnded)res.end();activeGenerations--;clearTimeout(timer);res.off('close',abort)}
  });
- app.use(express.static(fileURLToPath(new URL('./public',import.meta.url)),{setHeaders(res){res.set('X-Content-Type-Options','nosniff');res.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'");}}));
+ app.use(express.static(fileURLToPath(new URL('./public',import.meta.url)),{setHeaders(res){res.set('X-Content-Type-Options','nosniff');res.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'");}}));
  app.use((err,req,res,next)=>res.status(err.status|| (err instanceof z.ZodError?400:500)).json({error:err instanceof z.ZodError?'Invalid request':err.status?err.message:'Request failed'}));
  return app;
 }

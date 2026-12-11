@@ -37,7 +37,7 @@ test('builder repairs an actual failed verifier result and does not publish unve
  const verify=async html=>({ok:html===good,errors:html===good?[]:['broken'],summary:{text:'fixture'}});
  const result=await buildExperience({prompt:'original',context:{},complete,verify});
  assert.equal(calls,2);assert.equal(result.html,good);assert.equal(result.attempts.length,2);assert.match(received[1].content,/broken/);
- assert.match(received[0].content,/sandboxed opaque-origin iframe/);assert.match(received[0].content,/await window\.board\.ready/);assert.match(received[0].content,/workspace files/);assert.match(received[0].content,/Separate API calls are not transactional/);assert.match(received[0].content,/Never use localStorage or IndexedDB/);
+ assert.match(received[0].content,/opaque-origin iframe sandbox/);assert.match(received[0].content,/await window\.board\.ready/);assert.match(received[0].content,/workspace files/);assert.match(received[0].content,/Separate API calls are not transactional/);assert.match(received[0].content,/Do not use localStorage or IndexedDB/);
  await assert.rejects(buildExperience({prompt:'no success',context:{},complete,verify:async()=>({ok:false,errors:['failed']})}),/No verified experience/);
 });
 
@@ -58,4 +58,15 @@ test('Chromium detects script errors and rejects empty previews',async()=>{
  const result=await verifyExperience(doc('<h1>Oops</h1><script>throw new Error("fixture explosion")</script>'));
  assert.equal(result.ok,false);assert.match(result.errors.join(' '),/fixture explosion/);
  const empty=await verifyExperience(doc(''));assert.equal(empty.ok,false);
+});
+test('Chromium verifier rejects form controls blocked by the experience sandbox',async()=>{
+ const result=await verifyExperience(doc('<form><label>Amount <input type="number"></label><button type="submit">Add</button></form>'));
+ assert.equal(result.ok,false);assert.match(result.interactionFailures.join(' '),/Native form elements cannot submit in the sandbox/);
+});
+test('builder includes interaction failures in repair feedback',async()=>{
+ const bad=doc('<form><button type="submit">Save</button></form>'),good=doc('<section role="group"><button type="button">Save</button></section>');let calls=0,repair='';
+ const complete=async messages=>{if(++calls===1)return {html:bad,title:'Lab',model:'fixture'};repair=messages[1].content;return {html:good,title:'Lab',model:'fixture'}};
+ const verify=async html=>html===bad?{ok:false,errors:[],interactionFailures:['Native form elements cannot submit in the sandbox.'],summary:{text:'Save'}}:{ok:true,errors:[],interactionFailures:[],summary:{text:'Save'}};
+ const result=await buildExperience({prompt:'Make save work',context:{},complete,verify});
+ assert.equal(calls,2);assert.equal(result.html,good);assert.match(repair,/Native form elements cannot submit in the sandbox/);
 });
