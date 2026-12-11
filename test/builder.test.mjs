@@ -1,14 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
 import {parseGeneratedExperience} from '../provider-parser.mjs';
-import {buildExperience} from '../lib/builder.mjs';
+import {buildExperience,progressiveDocument} from '../lib/builder.mjs';
 import {verifyExperience} from '../lib/browser-verifier.mjs';
+import {createProvider} from '../lib/provider.mjs';
 const doc=(body,title='Lab')=>'<!doctype html><html><head><title>'+title+'</title></head><body>'+body+'</body></html>';
 test('provider wrappers normalize without accepting arbitrary prose or truncated documents',()=>{
  const html=doc('<button>Run</button>');
  for(const value of [html,JSON.stringify({artifact:{name:'x',html}}),JSON.stringify({result:{content:html}}),[{type:'text',text:html}],JSON.stringify({candidate:{title:'x',html}})])assert.equal(parseGeneratedExperience(value).html,html);
  assert.throws(()=>parseGeneratedExperience({html:'not an app'}),/valid JSON/);
  assert.throws(()=>parseGeneratedExperience('<html><body>unfinished'),/valid JSON/);
+});
+test('progressive documents emerge from raw, fenced and project JSON streams',()=>{
+ const html='<!doctype html><html><body><main><h1>Taking shape</h1></main></body></html>';
+ assert.equal(progressiveDocument(html),html);
+ assert.equal(progressiveDocument('```html\n'+html),html);
+ const encoded=JSON.stringify(html).slice(1,-1);assert.equal(progressiveDocument('{"title":"x","files":{"index.html":"'+encoded),html);
+});
+test('provider streams cumulative model output before parsing the final experience',async()=>{
+ const html=doc('<main><h1>Streamed</h1></main>','Streamed'),server=createServer((request,response)=>{
+  response.writeHead(200,{'content-type':'text/event-stream'});
+  for(const part of [html.slice(0,45),html.slice(45)])response.write('data: '+JSON.stringify({model:'fixture',choices:[{delta:{content:part}}]})+'\n\n');
+  response.end('data: '+JSON.stringify({choices:[{delta:{},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+ });server.listen(0,'127.0.0.1');await once(server,'listening');const deltas=[];
+ try{const complete=createProvider({INFINITEBOARD_MODEL_URL:'http://127.0.0.1:'+server.address().port,INFINITEBOARD_MODEL_KEY:'fixture',INFINITEBOARD_MODEL:'fixture'});const result=await complete([],{onDelta:value=>deltas.push(value)});assert.equal(result.html,html);assert.ok(deltas.length>=2);assert.equal(deltas.at(-1),html)}
+ finally{await new Promise(resolve=>server.close(resolve))}
 });
 test('builder repairs an actual failed verifier result and does not publish unverified output',async()=>{
  const bad=doc('<script>throw Error("broken")</script><p>bad</p>');

@@ -79,7 +79,7 @@ export function createApp(store,env=process.env){
    res.set({'Content-Security-Policy':"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}).type('html').send('<!doctype html><script>'+boot+'</script>'+workspacePreviewBridge+p.html);
  });
  app.post('/api/compile',async(req,res)=>{try{const result=await compileProject(req.body);res.json(result)}catch(e){res.status(422).json({error:String(e.message).slice(0,600)})}});
- app.get('/api/status',(_,res)=>res.json({packages:supportedPackages,runtimeVersion:2,providerReady:!!(env.INFINITEBOARD_MODEL_URL&&env.INFINITEBOARD_MODEL_KEY&&env.INFINITEBOARD_MODEL),runtime:'html-css-js',provider:'OpenAI-compatible (explicit configuration only)'}));
+ app.get('/api/status',(_,res)=>res.json({packages:supportedPackages,runtimeVersion:2,providerReady:!!(env.INFINITEBOARD_MODEL_URL&&env.INFINITEBOARD_MODEL_KEY&&env.INFINITEBOARD_MODEL),runtime:'html-css-js',provider:'OpenAI-compatible (explicit configuration only)',model:env.INFINITEBOARD_MODEL||null}));
   app.get('/api/marketplace',async(req,res)=>{
     try {
       const type=String(req.query.type||'mcp');
@@ -206,7 +206,11 @@ app.delete('/api/workspace/data',(req,res)=>res.json(store.deleteData(workspaceI
 app.get('/api/workspace/events',(req,res)=>res.json(store.listEvents(workspaceIdFor(req),req.query.cursor,req.query.limit)));
 app.post('/api/workspace/events',(req,res)=>res.status(201).json(store.emitEvent(workspaceIdFor(req),req.body||{})));
 app.get('/api/experiences',(req,res)=>res.json(store.listForWorkspace(workspaceIdFor(req))));
+app.get('/api/experiences/archived',(req,res)=>res.json(store.listArchivedForWorkspace(workspaceIdFor(req))));
+app.get('/api/search',(req,res)=>res.json(store.globalSearch(req.query.q,req.query.limit)));
+app.get('/api/activity',(req,res)=>res.json(store.recentActivity(workspaceIdFor(req),req.query.limit)));
 app.get('/api/experiences/:id',(req,res)=>res.json(store.readForWorkspace(req.params.id,workspaceIdFor(req))));
+app.patch('/api/experiences/:id',(req,res)=>res.json(store.updateExperienceMeta(req.params.id,workspaceIdFor(req),z.object({pinned:z.boolean().optional(),archived:z.boolean().optional(),tags:z.array(z.string()).max(12).optional()}).parse(req.body))));
 app.post('/api/experiences',(req,res)=>res.status(201).json(store.saveForWorkspace(workspaceIdFor(req),payload.parse(req.body))));
 app.post('/api/experiences/:id/state',(req,res)=>res.json(store.stateForWorkspace(req.params.id,z.record(z.string(),z.unknown()).parse(req.body),workspaceIdFor(req))));
 app.post('/api/experiences/:id/restore',(req,res)=>res.json(store.restoreForWorkspace(req.params.id,z.string().uuid().parse(req.body.revision),workspaceIdFor(req))));
@@ -306,5 +310,6 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  mkdirSync('.data',{recursive:true,mode:0o700});
  const store=createStore('.data/board.sqlite');
- createApp(store).listen(Number(process.env.PORT||5173),'127.0.0.1',()=>console.log('InfiniteBoard listening on local port '+(process.env.PORT||5173)));
+ const host=process.env.FIGMA?'0.0.0.0':'127.0.0.1';
+ createApp(store).listen(Number(process.env.PORT||5173),host,()=>console.log('InfiniteBoard listening on '+host+':'+(process.env.PORT||5173)));
 }
