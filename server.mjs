@@ -310,6 +310,10 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   if(Buffer.byteLength(html)>220000)return null;
   try{const project=normalizeProject({entry:'index.html',files:{'index.html':html},...(backend?{backend}:{})});await compileProject(project);return project}catch{return null}
  }
+ async function sourceForExperience(experience){
+  if(!experience)return null;
+  return experience.sourceTree||(experience.context?.project?.files?experience.context.project:null)||await htmlSourceProject(experience.html,experience.context?.project?.backend);
+ }
  async function buildScopedOperation(input,signal,onProgress,prior,forcedApps=null){
   const workspaceId=input.workspaceId||store.defaultWorkspaceId,allApps=store.describeWorkspaceApps(workspaceId,100);let scope=input.scope,allowedApps=forcedApps;
   if(!allowedApps&&scope==='selection'){
@@ -343,7 +347,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   for(let index=0;index<plan.actions.length;index++){
    const action=plan.actions[index],app=action.type==='modify'?appsById.get(action.experienceId):null,target=app?store.readForWorkspace(app.id,workspaceId):null;
    if(action.type==='modify'&&!target)throw Object.assign(new Error('A planned application is no longer available in this workspace.'),{status:404});
-   const previousProject=target?.sourceTree||(target?.context?.project?.files?target.context.project:null);
+   const previousProject=await sourceForExperience(target);
    if(target&&!previousProject)throw Object.assign(new Error('Cannot safely revise '+target.title+': no editable source snapshot is available. No changes were saved.'),{status:409});
    const previous=target?{id:target.id,title:target.title,html:undefined,project:previousProject,state:target.state,history:target.history}:null;
    const targetSummary=app||{title:action.title,prompt:'New application requested by the user.',backend:{tables:[],services:[]}};
@@ -383,7 +387,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   onProgress({type:'tree',id:'intention',state:'complete',detail:'Request received.'});
   const packet=await buildContext(input.prompt,signal,prior,onProgress,input.sourceFiles,workspaceId);
   onProgress({type:'tree',id:'design-build',state:'active',detail:'Designing the experience from the retrieved context.'});
-  const previousProject=prior?.sourceTree||(prior?.context?.project?.files?prior.context.project:null);
+  const previousProject=await sourceForExperience(prior);
   const output=await buildExperience({prompt:input.prompt,context:packet,previous:prior?{id:prior.id,title:prior.title,html:previousProject?undefined:prior.html,project:previousProject||undefined,state:prior.state,history:prior.history}:null,revisionMode:input.revisionMode,complete,verify:verifyExperience,signal,onProgress:event=>onProgress({type:'phase',...event})});
   if(output.kind==='infiniteboard/response@1')return {response:output.response,model:output.model,route:output.route,usage:output.usage,verification:output.verification};
   let sourceTree=output.source;

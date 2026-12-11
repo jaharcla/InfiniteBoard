@@ -9,7 +9,7 @@ import {launchBrowser} from '../lib/browser-launcher.mjs';
 import {createStore} from '../store.mjs';
 import {contextPacket,spans} from '../context.mjs';
 import {createApp} from '../server.mjs';
-import {compileProject} from '../lib/project.mjs';
+import {compileProject,PROJECT_PATCH_KIND} from '../lib/project.mjs';
 const example='<h1>Counter</h1><button id="inc">Increment</button><output id="value">0</output><script>window.board.ready.then(s=>{let n=s.n||0;value.textContent=n;inc.onclick=()=>{value.textContent=++n;window.board.save({n})}})</script>';
 test('store revisions, conflict, restore, state, fork and durable reopen',()=>{
  const dir=mkdtempSync(join(tmpdir(),'ib-'));const path=join(dir,'db.sqlite');
@@ -46,7 +46,13 @@ test('Office material excerpts preserve section and slide provenance',async()=>{
  assert.equal(result.evidence[0].source,'Science.pptx · Condensation · p. 2 excerpt 1');
  assert.ok(result.graph.nodes.some(node=>node.attributes?.type==='source_file_excerpt'&&node.attributes?.page===2&&node.attributes?.section==='Condensation'));
 });
-async function server(store,env={}){const srv=createApp(store,env,{contextDiscovery:{discover:async()=>({capabilities:[],failures:[],servers:[]})}}).listen(0,'127.0.0.1');await once(srv,'listening');return {srv,url:'http://127.0.0.1:'+srv.address().port}}
+async function server(store,env={},options={}){const srv=createApp(store,env,{contextDiscovery:{discover:async()=>({capabilities:[],failures:[],servers:[]})},...options}).listen(0,'127.0.0.1');await once(srv,'listening');return {srv,url:'http://127.0.0.1:'+srv.address().port}}
+test('legacy HTML-only experiences remain incrementally revisable',async()=>{
+ const store=createStore(),legacy=store.save({title:'Legacy planner',html:'<!doctype html><html><head><title>Legacy planner</title></head><body><main><h1>Existing plan</h1></main></body></html>',prompt:'A saved planner',context:{}});let sawEditableSource=false;
+ const complete=async messages=>{const request=JSON.parse(messages.at(-1).content),previous=request.previous;sawEditableSource=previous?.project?.files?.['index.html']?.includes('Existing plan')===true;return {title:previous.title,revision:{kind:PROJECT_PATCH_KIND,baseHash:previous.patchBase.baseHash,baseFiles:previous.patchBase.files,operations:[{op:'replace',path:'index.html',find:'Existing plan',replace:'Existing plan · revised'}]}}};
+ const {srv,url}=await server(store,{INFINITEBOARD_MODEL_URL:'http://model.test/v1',INFINITEBOARD_MODEL_KEY:'configured',INFINITEBOARD_MODEL:'fixture'},{complete,verifyExperience:async html=>({ok:html.includes('Existing plan · revised'),errors:[]})});
+ try{const response=await fetch(url+'/api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'Add a concise status to my plan.',experience:legacy.id,expectedRevision:legacy.revision,revisionMode:'update'})}),result=await response.json();assert.equal(response.status,200);assert.equal(sawEditableSource,true);assert.match(result.candidate.html,/Existing plan · revised/);assert.equal(result.candidate.title,'Legacy planner')}finally{await new Promise(resolve=>srv.close(resolve));store.close()}
+});
 test('generation remains available up to its bounded concurrent capacity',async()=>{
  let active=0,resolveTwo;const two=new Promise(resolve=>resolveTwo=resolve),provider=createServer((_request,response)=>{active++;if(active===2)resolveTwo();response.on('close',()=>active--) });provider.listen(0,'127.0.0.1');await once(provider,'listening');
  const store=createStore(),{srv,url}=await server(store,{INFINITEBOARD_MODEL_URL:'http://127.0.0.1:'+provider.address().port,INFINITEBOARD_MODEL_KEY:'fixture',INFINITEBOARD_MODEL:'fixture',INFINITEBOARD_MAX_GENERATIONS:'2'}),controllers=[new AbortController(),new AbortController()];
