@@ -47,12 +47,15 @@
       <div class="library-heading">
         <div>
           <p class="eyebrow">IN THIS WORKSPACE</p>
-          <h2>Continue where you left off</h2>
+          <h2 id="library-title">Continue where you left off</h2>
         </div>
-        <label class="search-field">
-          <span class="sr-only">Search experiences</span>
-          <input id="experience-search" type="search" placeholder="Find an experience">
-        </label>
+        <div class="library-tools">
+          <label class="search-field">
+            <span class="sr-only">Search experiences</span>
+            <input id="experience-search" type="search" placeholder="Find an experience">
+          </label>
+          <button id="toggle-archived" type="button">Show archived</button>
+        </div>
       </div>
       <div id="saved"></div>
     </section>

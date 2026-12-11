@@ -304,6 +304,7 @@ main{isolation:isolate}
 .welcome-copy h1{max-width:720px}
 .welcome-copy>.muted{max-width:600px;font-size:17px}
 .library-heading{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-top:clamp(54px,9vh,92px);padding-bottom:14px;border-bottom:1px solid var(--line)}
+.library-tools{display:flex;align-items:center;gap:8px}
 .library-heading h2{margin:4px 0 0;font-size:20px;letter-spacing:-.025em}
 .search-field input{width:min(260px,34vw);padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
 #saved{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:14px}
@@ -403,6 +404,8 @@ body.ui-hidden>#show-ui{border-color:rgba(255,255,255,.35);background:rgba(22,33
  .workspace-button{max-width:48vw}
  #welcome{padding:48px 18px 110px}
  .library-heading{align-items:stretch;flex-direction:column}
+ .library-tools{align-items:stretch}
+ .library-tools .search-field{flex:1}
  .search-field input{width:100%}
  #saved{grid-template-columns:1fr}
  #build-progress.is-overlay{inset:8px 8px auto;width:calc(100% - 16px)}

@@ -18,12 +18,33 @@ test('store revisions, conflict, restore, state, fork and durable reopen',()=>{
  assert.throws(()=>s.restore(x.id,f.revision),/Revision not found/);
  s.close();s=createStore(path);assert.equal(s.read(x.id).active,x.revision);assert.equal(s.read(f.id).state.n,9);s.close();rmSync(dir,{recursive:true,force:true});
 });
+test('archived experiences can be restored and global search includes older entries',async()=>{
+ const store=createStore();const target=store.save({title:'Needle target',html:'<p>target</p>',prompt:'Find this needle'});
+ await new Promise(resolve=>setTimeout(resolve,5));
+ for(let index=0;index<501;index++)store.save({title:'Noise '+index,html:'<p>noise</p>',prompt:'ordinary entry'});
+ assert.ok(store.globalSearch('needle').some(item=>item.id===target.id));
+ store.updateExperienceMeta(target.id,store.defaultWorkspaceId,{archived:true});
+ assert.equal(store.listForWorkspace().some(item=>item.id===target.id),false);
+ assert.equal(store.listArchivedForWorkspace(store.defaultWorkspaceId).some(item=>item.id===target.id),true);
+ store.updateExperienceMeta(target.id,store.defaultWorkspaceId,{archived:false});
+ assert.equal(store.listForWorkspace().some(item=>item.id===target.id),true);
+ store.close();
+});
 test('context: verbatim prompt, offsets, provenance, bounds, permissions, failure',async()=>{
  const prompt='Build a photon lab';let forbidden=false;
  const result=await contextPacket(prompt,[{name:'photon source',description:'lab',authorized:true,scope:'read',retrieve:()=>[{text:'a fact',source:'fixture:1'}]},{name:'other',description:'',authorized:true,scope:'read',retrieve:()=>{throw Error('offline')}},{name:'private',description:'photon',authorized:false,scope:'read',retrieve:()=>{forbidden=true;return[]}}],{maxQueries:2,maxNodes:10});
  assert.equal(result.originalPrompt,prompt);for(const span of spans(prompt))assert.equal(prompt.slice(span.start,span.end),span.text);assert.equal(forbidden,false);assert.equal(result.evidence[0].source,'fixture:1');assert.ok(result.graph.nodes.some(node=>node.attributes?.type==='evidence'&&node.attributes?.source==='fixture:1'));assert.equal(result.failures.length,1);assert.ok(result.budget.nodes<=10);
 });
 async function server(store,env={}){const srv=createApp(store,env).listen(0,'127.0.0.1');await once(srv,'listening');return {srv,url:'http://127.0.0.1:'+srv.address().port}}
+test('UI archive restore and command navigation',async()=>{
+ const store=createStore(),experience=store.save({title:'Archive fixture',html:'<!doctype html><html><body><h1>Archive fixture</h1></body></html>',prompt:'Archive fixture'}),{srv,url}=await server(store);let browser;
+ try{
+  browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'Continue where you left off'}).waitFor();
+  await page.keyboard.press('Control+k');const search=page.locator('#command-search-input'),rows=page.locator('#command-results .command-row');await search.fill('');await rows.nth(1).waitFor();await search.press('ArrowDown');assert.equal(await rows.nth(0).evaluate(row=>row===document.activeElement),true);await page.keyboard.press('ArrowDown');assert.equal(await rows.nth(1).evaluate(row=>row===document.activeElement),true);await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:/Archive fixture/}).click();await page.getByText('Controls',{exact:true}).click();await page.getByRole('button',{name:'Archive experience'}).click();await page.locator('#saved .library-empty').waitFor();
+  await page.getByRole('button',{name:'Show archived'}).click();await page.getByRole('button',{name:/Archive fixture/}).click();await page.getByText('No archived experiences').waitFor();assert.equal(store.listArchivedForWorkspace(store.defaultWorkspaceId).length,0);await page.getByRole('button',{name:'Show active'}).click();await page.getByRole('button',{name:/Archive fixture/}).waitFor();assert.ok(store.listForWorkspace().some(item=>item.id===experience.id));
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
 test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sandbox',async()=>{
  const store=createStore();const {srv,url}=await server(store);let browser;
  try{
@@ -31,8 +52,8 @@ test('HTTP and actual Chromium: arbitrary HTML, interaction, state on reopen, sa
  const html=example+'<output id="isolation"></output><output id="shared"></output><script>try{parent.document.body;isolation.textContent="unsafe"}catch{isolation.textContent="isolated"}fetch("/api/status").then(()=>isolation.textContent="network unsafe").catch(()=>{});window.infiniteBoardWorkspace.put("fixture","shared",{n:7}).then(()=>window.infiniteBoardWorkspace.get("fixture","shared")).then(row=>shared.textContent=row.value.n)</script>';
  const x=store.save({title:'Browser fixture',html});
  browser=await chromium.launch({headless:true});const page=await browser.newPage(),pageErrors=[];page.on('pageerror',error=>pageErrors.push(error.message));await page.goto(url);await page.getByRole('button',{name:'Browser fixture'}).click();
- const f=page.frameLocator('iframe');await f.getByRole('button',{name:'Increment'}).click();await f.getByRole('button',{name:'Increment'}).click();
- await f.locator('#value').waitFor();await f.locator('#shared').filter({hasText:'7'}).waitFor();assert.equal(await f.locator('#value').textContent(),'2');assert.equal(await f.locator('#isolation').textContent(),'isolated');assert.equal(store.getData(store.defaultWorkspaceId,'fixture','shared').value.n,7);
+ const f=page.frameLocator('iframe'),increment=f.getByRole('button',{name:'Increment'}),value=f.locator('#value');await increment.evaluate(element=>new Promise(resolve=>{const check=()=>element.onclick?resolve():requestAnimationFrame(check);check()}));await increment.click();await value.filter({hasText:/^1$/}).waitFor();await increment.click();await value.filter({hasText:/^2$/}).waitFor();
+  await f.locator('#value').waitFor();await f.locator('#shared').filter({hasText:'7'}).waitFor();assert.equal(await f.locator('#value').textContent(),'2');assert.equal(await f.locator('#isolation').textContent(),'isolated');assert.equal(store.getData(store.defaultWorkspaceId,'fixture','shared').value.n,7);
  await page.waitForFunction(async id=>(await (await fetch('/api/experiences/'+id)).json()).state.n===2,x.id);
  await page.getByRole('button',{name:'InfiniteBoard home'}).click();await page.getByRole('button',{name:'Browser fixture'}).click();await page.waitForFunction(()=>!!document.querySelector('iframe'));
  await f.locator('#value').waitFor();for(let i=0;i<30&&(await f.locator('#value').textContent())!=='2';i++)await new Promise(r=>setTimeout(r,50));

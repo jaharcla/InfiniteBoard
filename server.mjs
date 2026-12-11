@@ -206,6 +206,7 @@ app.delete('/api/workspace/data',(req,res)=>res.json(store.deleteData(workspaceI
 app.get('/api/workspace/events',(req,res)=>res.json(store.listEvents(workspaceIdFor(req),req.query.cursor,req.query.limit)));
 app.post('/api/workspace/events',(req,res)=>res.status(201).json(store.emitEvent(workspaceIdFor(req),req.body||{})));
 app.get('/api/experiences',(req,res)=>res.json(store.listForWorkspace(workspaceIdFor(req))));
+app.get('/api/experiences/archived',(req,res)=>res.json(store.listArchivedForWorkspace(workspaceIdFor(req))));
 app.get('/api/search',(req,res)=>res.json(store.globalSearch(req.query.q,req.query.limit)));
 app.get('/api/activity',(req,res)=>res.json(store.recentActivity(workspaceIdFor(req),req.query.limit)));
 app.get('/api/experiences/:id',(req,res)=>res.json(store.readForWorkspace(req.params.id,workspaceIdFor(req))));

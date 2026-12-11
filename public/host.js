@@ -1,6 +1,6 @@
 import {CONTEXT_PATH} from './context-path.js';
 const $=id=>document.getElementById(id);
-let current=null,frame=null,partialFrame=null,port=null,pending=null,draft=null,queue=Promise.resolve(),generation=null,savedItems=[],workspaceCurrent=null;
+let current=null,frame=null,partialFrame=null,port=null,pending=null,draft=null,queue=Promise.resolve(),generation=null,savedItems=[],workspaceCurrent=null,showArchived=false;
 const note=message=>{$('notice').textContent=message};
 const api=async(path,body,signal,method)=>{const requestMethod=method||(body===undefined?'GET':'POST');const r=await fetch('/api/'+path,{method:requestMethod,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal});const text=await r.text();let data;try{data=text?JSON.parse(text):{}}catch{throw new Error('API '+path+' returned a non-JSON response (HTTP '+r.status+')')}if(!r.ok)throw new Error(data.error||'Request failed (HTTP '+r.status+')');if(!text)throw new Error('API '+path+' returned an empty response (HTTP '+r.status+')');return data};
 async function streamGenerate(body,signal,onEvent){
@@ -120,10 +120,12 @@ async function runtime(html,state,experience){
 function relativeTime(value){const seconds=Math.max(0,Math.round((Date.now()-Number(value))/1000));if(seconds<60)return'Just now';if(seconds<3600)return Math.floor(seconds/60)+'m ago';if(seconds<86400)return Math.floor(seconds/3600)+'h ago';if(seconds<604800)return Math.floor(seconds/86400)+'d ago';return new Date(Number(value)).toLocaleDateString()}
 function renderSaved(){
  const query=$('experience-search').value.trim().toLowerCase(),items=savedItems.filter(item=>item.title.toLowerCase().includes(query));$('saved').replaceChildren();
- if(!items.length){const empty=document.createElement('div');empty.className='library-empty';empty.innerHTML=query?'<strong>No matching experiences</strong><span>Try a different name.</span>':'<strong>This workspace is ready</strong><span>Your first intention will become a persistent experience here.</span>';$('saved').append(empty);return}
- for(const item of items){const b=document.createElement('button');b.className='saved-item';b.dataset.experience=item.id;const copy=document.createElement('span');const title=document.createElement('strong');title.textContent=item.title;const meta=document.createElement('small');meta.textContent=(item.pinned?'Pinned · ':'')+'Updated '+relativeTime(item.updated);copy.append(title,meta);const arrow=document.createElement('span');arrow.className='saved-arrow';arrow.textContent='Open';b.append(copy,arrow);b.onclick=()=>open(item.id).catch(e=>note(e.message));$('saved').append(b)}
+ $('library-title').textContent=showArchived?'Archived experiences':'Continue where you left off';$('toggle-archived').textContent=showArchived?'Show active':'Show archived';
+ if(!items.length){const empty=document.createElement('div');empty.className='library-empty';empty.innerHTML=query?'<strong>No matching experiences</strong><span>Try a different name.</span>':showArchived?'<strong>No archived experiences</strong><span>Archived experiences remain here until restored.</span>':'<strong>This workspace is ready</strong><span>Your first intention will become a persistent experience here.</span>';$('saved').append(empty);return}
+ for(const item of items){const b=document.createElement('button');b.className='saved-item';b.dataset.experience=item.id;const copy=document.createElement('span');const title=document.createElement('strong');title.textContent=item.title;const meta=document.createElement('small');meta.textContent=(item.pinned?'Pinned · ':'')+'Updated '+relativeTime(item.updated);copy.append(title,meta);const arrow=document.createElement('span');arrow.className='saved-arrow';arrow.textContent=showArchived?'Restore':'Open';b.append(copy,arrow);b.onclick=()=>showArchived?restoreExperience(item.id).catch(error=>note(error.message)):open(item.id).catch(error=>note(error.message));$('saved').append(b)}
 }
-async function list(){savedItems=await api('experiences');renderSaved()}
+async function list(){savedItems=await api(showArchived?'experiences/archived':'experiences');renderSaved()}
+async function restoreExperience(id){await api('experiences/'+id,{archived:false},undefined,'PATCH');await list();note('Experience restored to this workspace.')}
 async function open(id){await queue;current=await api('experiences/'+id);draft=null;controls();document.body.classList.remove('is-building');$('build-progress').hidden=true;await runtime(current.html,current.state,id);$('panel').hidden=true;$('workspace-panel').hidden=true;note('Saved · '+relativeTime(current.updated))}
 function showSource(){ $('panel').hidden=false;$('panel-title').textContent=draft?'Review candidate':'Source';$('editor').hidden=false;$('title').hidden=false;$('publish').hidden=false;$('revisions').classList.remove('connections');$('revisions').replaceChildren();$('title').value=draft?.title||current?.title||'Untitled';$('editor').value=draft?.html||current?.html||'';}
 let oauthPopup=null,oauthExpectedOrigin=null,oauthPoll=null;
@@ -242,6 +244,7 @@ $('workspace-create-form').onsubmit=async event=>{event.preventDefault();const i
 $('save-workspace').onclick=async()=>{if(!workspaceCurrent)return;try{workspaceCurrent=await api('workspaces/'+workspaceCurrent.id,{name:$('workspace-name').value,description:$('workspace-description').value,instructions:$('workspace-instructions').value},undefined,'PATCH');$('workspace-label').textContent=workspaceCurrent.name;await showWorkspaces();note('Workspace settings saved.')}catch(error){note(error.message)}};
 $('archive-workspace').onclick=async()=>{if(!workspaceCurrent||workspaceCurrent.id==='workspace-default')return;try{await api('workspaces/'+workspaceCurrent.id+'/archive',{});window.infiniteBoardWorkspaceHost?.switchTo('workspace-default')}catch(error){note(error.message)}};
 $('experience-search').oninput=renderSaved;
+$('toggle-archived').onclick=()=>{showArchived=!showArchived;list().catch(error=>note(error.message))};
 
 let commandEpoch=0;
 function commandRow({label,detail,kind='Experience',action}){
@@ -268,7 +271,7 @@ async function renderCommands(){
 }
 function openCommands(){const dialog=$('command-palette');if(!dialog.open)dialog.showModal();$('command-search-input').value='';renderCommands().catch(error=>note(error.message));requestAnimationFrame(()=>$('command-search-input').focus())}
 $('command-button').onclick=openCommands;$('command-search-input').oninput=()=>renderCommands().catch(error=>note(error.message));
-$('command-search-input').onkeydown=event=>{const rows=[...$('command-results').querySelectorAll('.command-row')],index=rows.indexOf(document.activeElement);if(event.key==='ArrowDown'){event.preventDefault();(rows[Math.min(rows.length-1,index+1)]||rows[0])?.focus()}else if(event.key==='ArrowUp'){event.preventDefault();(rows[Math.max(0,index-1)]||rows.at(-1))?.focus()}else if(event.key==='Enter'&&document.activeElement===$('command-search-input')){event.preventDefault();rows[0]?.click()}};
+$('command-palette').onkeydown=event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){const rows=[...$('command-results').querySelectorAll('.command-row')];if(!rows.length)return;event.preventDefault();const currentIndex=rows.indexOf(document.activeElement),direction=event.key==='ArrowDown'?1:-1,index=currentIndex<0?(direction>0?-1:rows.length):currentIndex;rows[Math.max(0,Math.min(rows.length-1,index+direction))]?.focus()}else if(event.key==='Enter'&&document.activeElement===$('command-search-input')){event.preventDefault();$('command-results').querySelector('.command-row')?.click()}};
 $('command-palette').onclick=event=>{if(event.target===$('command-palette'))closeCommands()};
 
 const closeAppMenu=()=>{$('app-menu').open=false};
