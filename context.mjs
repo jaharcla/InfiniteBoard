@@ -48,7 +48,8 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
     }
   }
   sourceCandidates.sort((a,b)=>b.score-a.score||a.fileIndex-b.fileIndex||(a.page||0)-(b.page||0)||a.chunk-b.chunk);
-  for(const item of sourceCandidates.slice(0,8)){
+  const excerptLimit=sourceFiles.length===1?Math.min(sourceCandidates.length,32):8;
+  for(const item of sourceCandidates.slice(0,excerptLimit)){
     const fileNode=sourceFileNodes[item.fileIndex];if(!fileNode)continue;
     const source=item.file.name+(item.section?' · '+item.section:'')+(item.page?' · p. '+item.page:'')+' excerpt '+(item.chunk+1);
     const label=item.file.name+' ('+(item.fileIndex+1)+')'+(item.section?' · '+item.section:'')+(item.page?' · page '+item.page:'')+' excerpt '+(item.chunk+1);

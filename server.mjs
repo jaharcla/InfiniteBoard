@@ -422,23 +422,23 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   if(!env.INFINITEBOARD_MODEL_URL||!env.INFINITEBOARD_MODEL_KEY||!env.INFINITEBOARD_MODEL)return res.status(503).json({error:'No model provider configured. Set INFINITEBOARD_MODEL_URL, INFINITEBOARD_MODEL_KEY, INFINITEBOARD_MODEL on the server. No fake generation or paid fallback.'});
   if(activeGenerations>=MAX_CONCURRENT_GENERATIONS)return res.status(409).json({error:'Generation capacity is full; retry when an active build finishes.'});
   activeGenerations++;const controller=new AbortController();const abort=()=>{if(!res.writableEnded)controller.abort()};res.on('close',abort);
-  const timer=setTimeout(()=>controller.abort(),input.scope==='experience'?160000:420000);
-  try{res.json(await buildCandidate(input,controller.signal))}catch(e){if(!res.headersSent&&!res.destroyed)res.status(e.status||502).json({error:'Generation failed; previous revision unchanged. '+String(e.message).slice(0,200),...generationDiagnostics(e)})}finally{activeGenerations--;clearTimeout(timer);res.off('close',abort)}
+  let lastActivityTime=Date.now();const activityCheck=setInterval(()=>{const idleMs=Date.now()-lastActivityTime;if(idleMs>45000){clearInterval(activityCheck);controller.abort()}},5000);
+  try{res.json(await buildCandidate(input,controller.signal,null,()=>{lastActivityTime=Date.now()}))}catch(e){if(!res.headersSent&&!res.destroyed)res.status(e.status||502).json({error:'Generation failed; previous revision unchanged. '+String(e.message).slice(0,200),...generationDiagnostics(e)})}finally{activeGenerations--;clearInterval(activityCheck);res.off('close',abort)}
  });
  app.post('/api/generate/stream',async(req,res)=>{
   const input=await parseGoal(req.body);input.workspaceId=workspaceIdFor(req);
   if(!env.INFINITEBOARD_MODEL_URL||!env.INFINITEBOARD_MODEL_KEY||!env.INFINITEBOARD_MODEL)return res.status(503).json({error:'No model provider configured. Set INFINITEBOARD_MODEL_URL, INFINITEBOARD_MODEL_KEY, INFINITEBOARD_MODEL on the server. No fake generation or paid fallback.'});
   if(activeGenerations>=MAX_CONCURRENT_GENERATIONS)return res.status(409).json({error:'Generation capacity is full; retry when an active build finishes.'});
   activeGenerations++;const controller=new AbortController();const abort=()=>{if(!res.writableEnded)controller.abort()};res.on('close',abort);
-  const timer=setTimeout(()=>controller.abort(),input.scope==='experience'?160000:420000);
+  let lastActivityTime=Date.now();const activityCheck=setInterval(()=>{const idleMs=Date.now()-lastActivityTime;if(idleMs>45000){clearInterval(activityCheck);controller.abort()}},5000);
   res.status(200).set({'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});res.flushHeaders();
-  const send=event=>{if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(event)+'\n\n')};
+  const send=event=>{lastActivityTime=Date.now();if(!res.destroyed&&!res.writableEnded)res.write('data: '+JSON.stringify(event)+'\n\n')};
   try{
    send({type:'start',path:CONTEXT_PATH});
    const result=await buildCandidate(input,controller.signal,send);
    send({type:'complete',...result});
   }catch(e){send({type:'error',message:'Generation failed; previous revision unchanged. '+String(e.message).slice(0,200),...generationDiagnostics(e)})}
-  finally{if(!res.writableEnded)res.end();activeGenerations--;clearTimeout(timer);res.off('close',abort)}
+  finally{if(!res.writableEnded)res.end();activeGenerations--;clearInterval(activityCheck);res.off('close',abort)}
  });
  app.use(express.static(fileURLToPath(new URL('./public',import.meta.url)),{setHeaders(res){res.set('X-Content-Type-Options','nosniff');res.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'");}}));
  app.use((err,req,res,next)=>res.status(err.status|| (err instanceof z.ZodError?400:500)).json({error:err instanceof z.ZodError?'Invalid request':err.status?err.message:'Request failed'}));
