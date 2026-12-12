@@ -20,9 +20,10 @@
 
 |For conceptual evidence, see [04_history/REASONING.md](../04_history/REASONING.md). This ledger tracks implementation evidence, not philosophical positions.
 
-| E10 | Agent critical review | Hermes evaluation 2026-12-12: G1 implementation present (activity-based timeout code), no live generation test > 160s; D1 implementation incomplete (sourceFiles to context only, no runtime API for generated code to query data) | G1 needs live >160s generation + failure recovery test; D1 needs window.board.sources API + CSV query test + security test; Playwright blocker prevents full test suite |
+|| E10 | Agent critical review | Hermes evaluation 2026-12-12: G1 implementation present (activity-based timeout code), no live generation test > 160s; D1 implementation incomplete (sourceFiles to context only, no runtime API for generated code to query data) | G1 needs live >160s generation + failure recovery test; D1 needs window.board.sources API + CSV query test + security test; Playwright blocker prevents full test suite |
+|| E11 | Implementation + fixture test | Hermes implementation 2026-12-12: d1-sources-api.mjs implements window.board.sources API for generated experiences (createSourcesAPI factory). test-d1-sources-api.mjs: 8/8 tests pass (file listing, complete read including late records, query, CSV parsing, filtering, aggregation COUNT/SUM/AVG/MIN/MAX, error handling, security frozen API). Verified against D1 success condition: "Generated experience can securely read/query/filter/aggregate complete authorized dataset" | Fixture verified API works. Missing: Integration into server.mjs preview and browser-verifier.mjs boot script to inject API into iframe experiences. G1: Activity-based timeout code present but unverified with live >160s generation (requires model provider). @playwright/test blocked by file permissions preventing full test suite execution. |
 
-|## New evidence entry format
+||## New evidence entry format
 
 Use stable ID, date, kind (observed code / observed runtime / test / attributed report / hypothesis), exact source locator or commit, observation, limits, and next check if needed.
 
