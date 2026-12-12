@@ -6,9 +6,10 @@ function extract(value,depth=0){
  }
  if(typeof value==='object'){
   if(value.kind==='infiniteboard/response@1'&&typeof value.response==='string'&&value.response.trim())return {kind:value.kind,response:value.response.trim().slice(0,12000)};
-  const strategy=value.revisionStrategy||value.revision?.strategy;
+  const revision=value.revision?.kind==='infiniteboard/project-patch@1'?value.revision:value.kind==='infiniteboard/project-patch@1'&&Array.isArray(value.operations)?value:null;
+  const strategy=value.revisionStrategy||revision?.strategy||value.strategy;
   const meta=['extend','modify','refactor','rewrite','branch'].includes(strategy)?{revisionStrategy:strategy}:{};
-  if(value.revision?.kind==='infiniteboard/project-patch@1')return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',revision:value.revision,...meta};
+  if(revision)return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',revision,...meta};
    if(value.files&&typeof value.files==='object'&&!Array.isArray(value.files)){
      return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.entry||'index.html',files:value.files,...(value.backend?{backend:value.backend}:{})},...meta};
    }
@@ -21,22 +22,27 @@ function extract(value,depth=0){
    }
    return null;
  }
- if(typeof value!=='string'||value.length>500000)return null;
- const t=value.trim();
- const fences=String.fromCharCode(96,96,96);
- let body=t;
- if(t.startsWith(fences)&&t.endsWith(fences)&&t.includes('\n'))body=t.slice(t.indexOf('\n')+1,-3).trim();
- try{const parsed=JSON.parse(body);if(parsed!==body)return extract(parsed,depth+1)}catch{}
- const end=body.toLowerCase().lastIndexOf('</html>');
- if(end<0)return null;
- const starts=[...body.slice(0,end).matchAll(/<!doctype\s+html[^>]*>\s*<html[\s>]|<!doctype\s+html[^>]*>|<html[\s>]/gi)];
- if(!starts.length)return null;
- const start=starts.at(-1).index;
- const html=body.slice(start,end+7);
- if(html.length>250000||!/<body[\s>]/i.test(html))return null;
- const title=html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim()||'Generated experience';
- return {title,html};
-}
+  if(typeof value!=='string'||value.length>500000)return null;
+  const t=value.trim();
+  const fences=String.fromCharCode(96,96,96);
+  const bodies=t.startsWith(fences)&&t.endsWith(fences)&&t.includes('\n')
+   ?[t.slice(t.indexOf('\n')+1,-3).trim()]
+   :[...[...t.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map(match=>match[1].trim()),t];
+  for(const body of bodies){
+   if(!body)continue;
+   try{const parsed=JSON.parse(body);if(parsed!==body)return extract(parsed,depth+1)}catch{}
+   const end=body.toLowerCase().lastIndexOf('</html>');
+   if(end<0)continue;
+   const starts=[...body.slice(0,end).matchAll(/<!doctype\s+html[^>]*>\s*<html[\s>]|<!doctype\s+html[^>]*>|<html[\s>]/gi)];
+   if(!starts.length)continue;
+   const start=starts.at(-1).index;
+   const html=body.slice(start,end+7);
+   if(html.length>250000||!/<body[\s>]/i.test(html))continue;
+   const title=html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim()||'Generated experience';
+   return {title,html};
+  }
+  return null;
+ }
 export function parseGeneratedExperience(content){
  const output=extract(content);
  if(!output)throw new Error('Model did not return valid JSON or a complete HTML document');

@@ -15,6 +15,28 @@ test('provider can return planner text without parsing it as an experience',asyn
  }finally{globalThis.fetch=original}
 });
 
+test('parser extracts a fenced JSON reply that follows explanatory prose',()=>{
+ const text='The app already has a decrement button, so no change is needed.\n\n```json\n{"kind":"infiniteboard/response@1","response":"Already present. The minus button is left of the count."}\n```';
+ assert.deepEqual(parseGeneratedExperience(text),{kind:'infiniteboard/response@1',response:'Already present. The minus button is left of the count.'});
+});
+
+test('parser extracts a fenced project patch that follows explanatory prose',()=>{
+ const patch={kind:'infiniteboard/project-patch@1',strategy:'extend',baseHash:'abc',baseFiles:{'index.html':'h'},operations:[{op:'create',path:'app.js',content:'export const ok=true;'}]};
+ const text='Here is the focused change.\n\n```json\n'+JSON.stringify({title:'Model Lab',revision:patch})+'\n```';
+ const parsed=parseGeneratedExperience(text);
+ assert.equal(parsed.title,'Model Lab');
+ assert.equal(parsed.revision.kind,'infiniteboard/project-patch@1');
+ assert.equal(parsed.revision.operations[0].path,'app.js');
+});
+
+test('parser accepts a project patch returned as the top-level JSON object',()=>{
+ const patch={kind:'infiniteboard/project-patch@1',strategy:'extend',baseHash:'abc',baseFiles:{'index.html':'h'},operations:[{op:'create',path:'app.js',content:'export const ok=true;'}]};
+ const parsed=parseGeneratedExperience(JSON.stringify(patch));
+ assert.equal(parsed.revision.kind,'infiniteboard/project-patch@1');
+ assert.equal(parsed.revisionStrategy,'extend');
+ assert.equal(parsed.revision.operations[0].path,'app.js');
+});
+
 test('provider parse failures retain bounded request and response diagnostics for the caller',async()=>{
  const original=globalThis.fetch,traces=[];
  try{
