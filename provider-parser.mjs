@@ -19,6 +19,38 @@ function decodeEscapedDocument(text){
  if(!/\\["\\/nrt]|\\u[0-9a-fA-F]{4}/.test(text))return null;
  try{const decoded=JSON.parse('"'+text+'"');return typeof decoded==='string'&&decoded!==text&&/<html[\s>]/i.test(decoded)?decoded:null}catch{return null}
 }
+function normalizeScriptEscapes(html){
+ return html.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi,(_,open,source,close)=>{
+   let output='',state='code',escaped=false,regexAllowed=true,templateDepth=0;
+    for(let index=0;index<source.length;index++){
+    const char=source[index],next=source[index+1];
+    if(state==='single'||state==='double'||state==='template'){
+     if(state==='template'&&char==='$'&&next==='{'){output+='${';index++;templateDepth++;state='code';regexAllowed=true;continue}
+     output+=char;
+    if(escaped){escaped=false;continue}
+    if(char==='\\'){escaped=true;continue}
+     if(state==='single'&&char==="'"||state==='double'&&char==='"'||state==='template'&&char==='`'&&templateDepth===0){state='code';regexAllowed=false}
+     else if(state==='template'&&char==='`'&&templateDepth>0)templateDepth--;
+    continue;
+   }
+   if(state==='line-comment'){output+=char;if(char==='\n')state='code';continue}
+   if(state==='block-comment'){output+=char;if(char==='*'&&next==='/'){output+='/';index++;state='code'}continue}
+    if(char==="'"){state='single';regexAllowed=false;output+=char;continue}
+    if(char==='"'){state='double';regexAllowed=false;output+=char;continue}
+    if(char==='`'){state='template';templateDepth=0;regexAllowed=false;output+=char;continue}
+    if(char==='/'&&next==='/'){state='line-comment';output+='//';index++;continue}
+    if(char==='/'&&next==='*'){state='block-comment';output+='/*';index++;continue}
+    if(char==='/'&&regexAllowed){output+=char;let inClass=false,regexEscaped=false;for(index++;index<source.length;index++){const item=source[index];output+=item;if(regexEscaped){regexEscaped=false;continue}if(item==='\\'){regexEscaped=true;continue}if(item==='[')inClass=true;else if(item===']')inClass=false;else if(item==='/'&&!inClass)break}regexAllowed=false;continue}
+    if(char==='\\'&&next==='n'){output+=state==='template'?'\\n':'\n';index++;regexAllowed=true;continue}
+    if(char==='\\'&&next==='u'&&/^[0-9a-fA-F]{4}$/.test(source.slice(index+2,index+6))){const code=String.fromCharCode(parseInt(source.slice(index+2,index+6),16));output+=state==='template'?'\\u'+source.slice(index+2,index+6):code;index+=5;regexAllowed=false;continue}
+    if(state==='template'&&char==='$'&&next==='{'){output+='${';index++;templateDepth++;state='code';regexAllowed=true;continue}
+    output+=char;
+    if(state==='code'&&char==='}'&&templateDepth>0){templateDepth--;state='template'}
+    if(!/\s/.test(char))regexAllowed=/[({[=,:;!?&|+*%~<>-]/.test(char);
+  }
+  return open+output+close;
+ });
+}
 function parseJsonBody(body){
  const attempts=[body],first=body.indexOf('{'),last=body.lastIndexOf('}');
  if(first>=0&&last>first)attempts.push(body.slice(first,last+1));
@@ -42,13 +74,13 @@ function extract(value,depth=0){
   const meta=['extend','modify','refactor','rewrite','branch'].includes(strategy)?{revisionStrategy:strategy}:{};
   if(revision)return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',revision,...meta};
    if(value.files&&typeof value.files==='object'&&!Array.isArray(value.files)){
-     return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.entry||'index.html',files:value.files,...(value.backend?{backend:value.backend}:{})},...meta};
+      return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.entry||'index.html',files:value.files,...(value.backend?{backend:value.backend}:{})},...meta};
    }
    if(value.project&&typeof value.project==='object'&&!Array.isArray(value.project)&&value.project.files&&typeof value.project.files==='object'&&!Array.isArray(value.project.files)){
-     return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.project.entry||'index.html',files:value.project.files,...(value.project.backend?{backend:value.project.backend}:value.backend?{backend:value.backend}:{})},...meta};
+      return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.project.entry||'index.html',files:value.project.files,...(value.project.backend?{backend:value.project.backend}:value.backend?{backend:value.backend}:{})},...meta};
    }
-   if(typeof value.html==='string'){
-     const doc=extract(decodeEscapedDocument(value.html)||value.html,depth+1);
+    if(typeof value.html==='string'){
+      const html=normalizeScriptEscapes(value.html),doc=extract(decodeEscapedDocument(html)||html,depth+1);
      if(doc)return {...doc,...meta,title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):doc.title};
    }
    return null;
@@ -69,7 +101,7 @@ function extract(value,depth=0){
    const starts=[...body.slice(0,end).matchAll(/<!doctype\s+html[^>]*>\s*<html[\s>]|<!doctype\s+html[^>]*>|<html[\s>]/gi)];
    if(!starts.length)continue;
    const start=starts.at(-1).index;
-   const html=body.slice(start,end+7);
+    const html=normalizeScriptEscapes(body.slice(start,end+7));
    if(html.length>250000||!/<body[\s>]/i.test(html))continue;
    const title=html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim()||'Generated experience';
    return {title,html};
