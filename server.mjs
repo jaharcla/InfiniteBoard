@@ -357,23 +357,22 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
    const action=plan.actions[index],app=action.type==='modify'?appsById.get(action.experienceId):null,target=app?store.readForWorkspace(app.id,workspaceId):null;
    if(action.type==='modify'&&!target)throw Object.assign(new Error('A planned application is no longer available in this workspace.'),{status:404});
    const previousProject=await sourceForExperience(target);
-   if(target&&!previousProject)throw Object.assign(new Error('Cannot safely revise '+target.title+': no editable source snapshot is available. No changes were saved.'),{status:409});
-   const previous=target?{id:target.id,title:target.title,html:undefined,project:previousProject,state:target.state,history:target.history}:null;
+   const previous=target?{id:target.id,title:target.title,html:previousProject?undefined:target.html,project:previousProject||undefined,state:target.state,history:target.history}:null;
    const targetSummary=app||{title:action.title,prompt:'New application requested by the user.',backend:{tables:[],services:[]}};
-   prepared.push({index,action,app,target,previousProject,previous,targetSummary,assignment:coordination.contract?.targets.find(item=>item.actionIndex===index)});
+   prepared.push({index,action,app,target,previousProject,previous,targetSummary,revisionMode:target&&!previousProject?'rework':'update',assignment:coordination.contract?.targets.find(item=>item.actionIndex===index)});
   }
   onProgress({type:'tree',id:'design-build',state:'active',detail:coordination.mode==='shared-contract'?'Shared integration contract validated; applying focused patches to '+prepared.length+' applications in parallel.':'Applying focused changes to '+prepared.length+' applications in parallel.'});
   const operationController=new AbortController(),operationSignal=signal?AbortSignal.any([signal,operationController.signal]):operationController.signal;
   let activeBuilds=0;const buildWaiters=[];const runLimited=async task=>{if(activeBuilds>=MAX_PARALLEL_TARGET_BUILDS)await new Promise(resolve=>buildWaiters.push(resolve));if(operationSignal.aborted)throw new Error('Cancelled');activeBuilds++;try{return await task()}finally{activeBuilds--;buildWaiters.shift()?.()}};
   const tasks=prepared.map(item=>runLimited(async()=>{
-   const {index,action,app,target,previousProject,previous,targetSummary,assignment}=item;
+   const {index,action,app,target,previousProject,previous,targetSummary,revisionMode:itemRevisionMode,assignment}=item;
    try{
     if(operationSignal.aborted)throw new Error('Cancelled');
     const plannedChanges=plan.actions.map(change=>({type:change.type,experienceId:change.experienceId,title:change.title,request:change.request,reason:change.reason})),participantIds=new Set(plan.actions.filter(change=>change.type==='modify').map(change=>change.experienceId));
     const operation={scope,originalIntent:input.prompt,reason:action.reason,target:{id:app?.id,title:targetSummary.title},planning,coordination:{mode:coordination.mode,...(coordination.contract?{contract:coordination.contract,assignment}:{})},applications:compactApps.filter(item=>participantIds.has(item.id)).map(({id,title,description,capabilities})=>({id,title,description,capabilities})),plannedChanges};
     const operationContext={...packet,operation};
     onProgress({type:'tree',id:'design-build',state:'active',detail:'Applying the targeted '+(coordination.mode==='shared-contract'?'contract change to ':'revision to ')+targetSummary.title+'.'});
-    const output=await buildExperience({prompt:action.request,context:operationContext,previous,revisionMode:'update',operationContext:operation,complete,verify:options.verifyExperience||verifyExperience,signal:operationSignal,onProgress:event=>onProgress({...event,targetExperience:app?.id,targetTitle:targetSummary.title})});
+    const output=await buildExperience({prompt:action.request,context:operationContext,previous,revisionMode:itemRevisionMode||'update',operationContext:operation,complete,verify:options.verifyExperience||verifyExperience,signal:operationSignal,onProgress:event=>onProgress({...event,targetExperience:app?.id,targetTitle:targetSummary.title})});
     if(output.kind==='infiniteboard/response@1')throw new Error(targetSummary.title+' returned an answer instead of a change. No applications were saved.');
     const priorBackend=previousProject?.backend;let sourceTree=output.source;
     if(sourceTree&&priorBackend&&!sourceTree.backend)sourceTree={...sourceTree,backend:priorBackend};

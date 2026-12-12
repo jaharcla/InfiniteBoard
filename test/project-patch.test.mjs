@@ -30,10 +30,12 @@ test('targeted updates refuse wholesale replacement and progressively reveal the
  await assert.rejects(buildExperience({prompt:'Add one small item.',context:{},previous:{title:'Model Lab',project,state:{}},maxAttempts:1,complete:async()=>({title:'Different app',revision:wholesale}),verify:async()=>({ok:true,errors:[]})}),/focused edits/);
 });
 
-test('updates without an editable project stop instead of reconstructing from compiled HTML',async()=>{
- let called=false;
- await assert.rejects(buildExperience({prompt:'Add a panel.',context:{},previous:{title:'Legacy',html:'<!doctype html><html><body>Legacy</body></html>',state:{}},complete:async()=>{called=true;return {}},verify:async()=>({ok:true,errors:[]})}),/no safe editable source snapshot/);
- assert.equal(called,false);
+test('updates without an editable project source fall back to a full rework instead of failing',async()=>{
+ let receivedMode;
+ const result=await buildExperience({prompt:'Add a panel.',context:{},previous:{title:'Legacy',html:'<!doctype html><html><body>Legacy</body></html>',state:{notes:'keep me'}},complete:async messages=>{receivedMode=JSON.parse(messages[1].content).revisionMode;return {html:'<!doctype html><html><body>Legacy<p>New panel</p></body></html>',title:'Legacy',model:'fixture'}},verify:async(html,{state})=>{assert.equal(state.notes,'keep me');return {ok:true,errors:[],htmlLength:html.length}}});
+ assert.equal(receivedMode,'rework');
+ assert.equal(result.revision.mode,'full');
+ assert.match(result.html,/New panel/);
 });
 
 test('large revisions send relevant source and hashes without duplicating the whole project',()=>{
