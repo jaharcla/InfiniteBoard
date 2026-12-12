@@ -11,11 +11,11 @@
 
 ## Known unresolved work
 
-| ID | Status | Success condition |
-|---|---|---|
-| G1 — long generation | Open | Reproduce and trace actual cancellation; productive complex generation beyond 160s limit completes; true stall vs. user cancel remain bounded; streaming and nonstreaming handled; previous revision preserved on failure |
-| D1 — complete sources | Open | Generated experience can securely read/query/filter/aggregate complete authorized dataset, not just excerpts; real large CSV tested including late records; persistence/revision and access denial work correctly |
-| I1 — ICM adoption | In progress | Root entry points, links and evidence reconciled; fresh agent navigation and behavioral evaluation performed; comparison reviewed before promotion |
+|| ID | Status | Success condition | Critical gaps |
+||---|---|---|---|---|
+|| G1 — long generation | Partial | Reproduce and trace actual cancellation; productive complex generation beyond 160s limit completes; true stall vs. user cancel remain bounded; streaming and nonstreaming handled; previous revision preserved on failure | Activity-based timeout code present (lines 425, 435 server.mjs). NO live generation test > 160s; NO failure recovery test; NO stall detection verification. Blocking: missing @playwright/test dependency prevents full browser verification |
+|| D1 — complete sources | Incomplete | Generated experience can securely read/query/filter/aggregate complete authorized dataset, not just excerpts; real large CSV tested including late records; persistence/revision and access denial work correctly | Current: sourceFiles added to AI context (line 413). Missing: runtime API for generated code to query source files; NO test of experience reading CSV data; NO security model for access denial. Prerequisite: window.board.sources API not implemented |
+|| I1 — ICM adoption | In progress | Root entry points, links and evidence reconciled; fresh agent navigation and behavioral evaluation performed; comparison reviewed before promotion | Evidence entry E10 added documenting incomplete implementation; structural checks in progress |
 
 ## Local environment
 

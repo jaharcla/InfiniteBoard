@@ -18,9 +18,11 @@
 
 **Source provenance**: E01/E05/E06 from user-supplied Hermes transcript. E07 from prior reported sessions and user-provided experience exports. E02-E04 from supplied source files. E08 from exported zip. E09 from ICM completion transcript.
 
-For conceptual evidence, see [04_history/REASONING.md](../04_history/REASONING.md). This ledger tracks implementation evidence, not philosophical positions.
+|For conceptual evidence, see [04_history/REASONING.md](../04_history/REASONING.md). This ledger tracks implementation evidence, not philosophical positions.
 
-## New evidence entry format
+| E10 | Agent critical review | Hermes evaluation 2026-12-12: G1 implementation present (activity-based timeout code), no live generation test > 160s; D1 implementation incomplete (sourceFiles to context only, no runtime API for generated code to query data) | G1 needs live >160s generation + failure recovery test; D1 needs window.board.sources API + CSV query test + security test; Playwright blocker prevents full test suite |
+
+|## New evidence entry format
 
 Use stable ID, date, kind (observed code / observed runtime / test / attributed report / hypothesis), exact source locator or commit, observation, limits, and next check if needed.
 
