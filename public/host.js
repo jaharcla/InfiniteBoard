@@ -1,6 +1,6 @@
 import {CONTEXT_PATH} from './context-path.js';
 const $=id=>document.getElementById(id);
-let current=null,frame=null,partialFrame=null,partialPort=null,port=null,pending=null,draft=null,queue=Promise.resolve(),generation=null,savedItems=[],workspaceCurrent=null,showArchived=false,selectedTargetIds=new Set(),targetDraft=new Set(),materializationEpoch=0;
+let current=null,activeThoughtId=null,frame=null,partialFrame=null,partialPort=null,port=null,pending=null,draft=null,queue=Promise.resolve(),generation=null,savedItems=[],workspaceCurrent=null,showArchived=false,selectedTargetIds=new Set(),targetDraft=new Set(),materializationEpoch=0;
 const note=(message,tone='')=>{$('notice').textContent=message;$('notice').dataset.tone=tone||(/failed|could not|unavailable|stopped|error/i.test(message)?'error':'')};
 const api=async(path,body,signal,method)=>{const requestMethod=method||(body===undefined?'GET':'POST');const r=await fetch('/api/'+path,{method:requestMethod,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal});const text=await r.text();let data;try{data=text?JSON.parse(text):{}}catch{throw new Error('API '+path+' returned a non-JSON response (HTTP '+r.status+')')}if(!r.ok)throw new Error(data.error||'Request failed (HTTP '+r.status+')');if(!text)throw new Error('API '+path+' returned an empty response (HTTP '+r.status+')');return data};
 async function streamGenerate(body,signal,onEvent){
@@ -88,8 +88,39 @@ function applyBuildEvent(event){
   $('build-caption').textContent='Running browser inspection and refining if needed.';
  }
 }
-function renderScopeControls(){const scope=$('operation-scope');if(!scope)return;scope.options[0].textContent=current?'This experience':'A new experience';const selection=scope.value==='selection';$('revision-mode').hidden=!current||scope.value!=='experience';$('choose-targets').hidden=!selection;$('selected-target-count').textContent=selection?(selectedTargetIds.size?selectedTargetIds.size+' selected':'No experiences selected'):'';$('choose-targets').textContent=selectedTargetIds.size?'Choose experiences ('+selectedTargetIds.size+')':'Choose experiences';$('creation-options').classList.toggle('has-selection',scope.value!=='experience')}
-function controls(){for(const id of ['source','history','retry','connect-experience','branch','pin-experience','export-experience','archive-experience'])$(id).disabled=!current;$('connect-current').hidden=!current;const mode=$('revision-mode');if(!current)mode.value='update';mode.hidden=!current;$('generate').textContent=!current?'Send':mode.value==='rework'?'Rework':mode.value==='copy'?'Make a copy':'Update';$('prompt').placeholder=current?'What would you like to add or change?':'Describe what you want to make possible…';$('composer-title').textContent=current?'Add to '+current.title:'Ask, make, or change anything';$('name').textContent=current?.title||'';$('pin-experience').textContent=current?.pinned?'Unpin experience':'Pin experience';renderScopeControls()}
+function renderDirectResponse(response,prompt,model,{saved=true}={}){
+ clearMaterialization();unload();
+ const surface=$('surface');surface.replaceChildren();surface.hidden=false;$('welcome').hidden=true;
+ const article=document.createElement('article');article.className='response-surface';
+ const eyebrow=document.createElement('p');eyebrow.className='eyebrow';eyebrow.textContent=current?'A THOUGHT ABOUT THIS EXPERIENCE':'A THOUGHT IN MOTION';
+ const heading=document.createElement('h2');heading.textContent='Here is what I found';
+ const request=document.createElement('blockquote');request.className='response-request';request.textContent=prompt;
+ const answer=document.createElement('div');answer.className='response-answer';
+ for(const paragraph of response.split(/\n\s*\n/)){
+  const block=document.createElement('p');
+  for(const [index,part] of paragraph.split(/\*\*/).entries()){
+   if(index%2){const strong=document.createElement('strong');strong.textContent=part;block.append(strong)}
+   else block.append(document.createTextNode(part));
+  }
+  answer.append(block);
+ }
+ const footer=document.createElement('div');footer.className='response-continuation';
+ const label=document.createElement('span');label.textContent=saved?'Saved in this workspace · keep going below.':'Not saved · keep going below or copy this answer now.';
+ footer.append(label);if(current){const back=document.createElement('button');back.type='button';back.textContent='Return to '+current.title;back.onclick=()=>open(current.id).catch(error=>note(error.message));footer.append(back)}
+ article.append(eyebrow,heading,request,answer,footer);surface.append(article);
+ document.body.classList.add('has-response');document.body.classList.remove('is-building');$('build-progress').hidden=true;
+ $('operation-response-dialog').open&&$('operation-response-dialog').close();
+ note(saved?'Thought saved in this workspace'+(model?' · '+model:''):'Answer ready, but could not be saved.');
+}
+async function saveAndShowThought(response,prompt,experienceId,model){
+ let saved=null;
+ try{saved=await api('workspace/thoughts',{prompt,response,experienceId,parentThoughtId:activeThoughtId});renderRecent().catch(()=>{})}catch(error){note('Answer ready, but could not be saved · '+error.message,'error')}
+ if(saved){activeThoughtId=saved.id;resetPrompt();sourceFiles.splice(0);renderSourceFiles()}
+ renderDirectResponse(response,prompt,model,{saved:!!saved});
+ if(!saved)note('Answer ready, but could not be saved. Your original request remains in the composer.','error');
+}
+function renderScopeControls(){const scope=$('operation-scope');if(!scope)return;scope.options[0].textContent=current?'This experience':'A new experience';const selection=scope.value==='selection';$('revision-mode').hidden=!current||scope.value!=='experience';$('creation-options').querySelector('.revision-action-label').hidden=$('revision-mode').hidden;$('choose-targets').hidden=!selection;$('selected-target-count').textContent=selection?(selectedTargetIds.size?selectedTargetIds.size+' selected':'No experiences selected'):'';$('choose-targets').textContent=selectedTargetIds.size?'Choose experiences ('+selectedTargetIds.size+')':'Choose experiences';$('creation-options').classList.toggle('has-selection',scope.value!=='experience')}
+function controls(){for(const id of ['source','history','retry','connect-experience','branch','pin-experience','export-experience','archive-experience'])$(id).disabled=!current;$('connect-current').hidden=!current;const mode=$('revision-mode');if(!current)mode.value='update';mode.hidden=!current;$('generate').textContent='Send';$('prompt').placeholder=current?'What do you want to explore or change?':'Describe what you want to make possible…';$('composer-title').textContent=current?'Continue with '+current.title:'What is on your mind?';$('name').textContent=current?.title||'';$('pin-experience').textContent=current?.pinned?'Unpin experience':'Pin experience';renderScopeControls()}
 function unload(){renderEpoch++;port?.close();port=null;frame?.remove();frame=null}
 let renderEpoch=0;
 function safePartialDocument(html){
@@ -134,7 +165,9 @@ function renderSaved(){
  for(const item of items){const b=document.createElement('button');b.className='saved-item';b.dataset.experience=item.id;const glyph=document.createElement('span');glyph.className='saved-glyph';glyph.textContent=item.title.trim().slice(0,1).toUpperCase()||'∞';const copy=document.createElement('span');const title=document.createElement('strong');title.textContent=item.title;const meta=document.createElement('small');meta.textContent=(item.pinned?'Pinned · ':'')+'Updated '+relativeTime(item.updated);copy.append(title,meta);const arrow=document.createElement('span');arrow.className='saved-arrow';arrow.textContent=showArchived?'Restore':'Open';b.append(glyph,copy,arrow);b.onclick=()=>showArchived?restoreExperience(item.id).catch(error=>note(error.message)):open(item.id).catch(error=>note(error.message));$('saved').append(b)}
 }
 async function list(){savedItems=await api(showArchived?'experiences/archived':'experiences');renderSaved();if(!showArchived)renderRecent().catch(()=>{})}
-async function renderRecent(){const activity=await api('activity?limit=6'),root=$('recent-intentions');root.replaceChildren();const unique=[];for(const item of activity){if(!item.prompt||unique.some(entry=>entry.prompt===item.prompt))continue;unique.push(item);if(unique.length===4)break}$('recent-section').hidden=!unique.length;for(const item of unique){const button=document.createElement('button');button.type='button';const prompt=document.createElement('span');prompt.textContent=item.prompt;const detail=document.createElement('small');detail.textContent=item.title+' · '+relativeTime(item.created);button.append(prompt,detail);button.onclick=()=>{$('prompt').value=item.prompt;resizePrompt();$('prompt').focus()};root.append(button)}}
+async function renderRecent(){const [activity,thoughts]=await Promise.all([api('activity?limit=6'),api('workspace/thoughts?limit=8')]),root=$('recent-intentions');root.replaceChildren();const entries=[...activity.filter(item=>item.prompt).map(item=>({type:'experience',...item})),...thoughts.map(item=>({type:'thought',...item}))].sort((a,b)=>b.created-a.created);const unique=[];for(const item of entries){if(unique.some(entry=>entry.prompt===item.prompt))continue;unique.push(item);if(unique.length===4)break}$('recent-section').hidden=!unique.length;for(const item of unique){const button=document.createElement('button');button.type='button';const prompt=document.createElement('span');prompt.textContent=item.prompt;const detail=document.createElement('small');detail.textContent=item.type==='thought'?'Thought · '+relativeTime(item.created):item.title+' · '+relativeTime(item.created);button.append(prompt,detail);button.onclick=()=>item.type==='thought'?openThought(item.id).catch(error=>note(error.message)):open(item.experience).catch(error=>note(error.message));root.append(button)}}
+async function openThought(id){await queue;const thought=await api('workspace/thoughts/'+id);current=thought.experienceId?await api('experiences/'+thought.experienceId):null;activeThoughtId=thought.id;draft=null;controls();renderDirectResponse(thought.response,thought.prompt);resetPrompt();$('prompt').focus()}
+
 async function restoreExperience(id){await api('experiences/'+id,{archived:false},undefined,'PATCH');await list();note('Experience restored to this workspace.')}
 async function showTargetPicker(){const root=$('target-picker-items');root.replaceChildren();const items=await api('experiences');targetDraft=new Set(selectedTargetIds);if(!targetDraft.size&&current)targetDraft.add(current.id);if(!items.length){const empty=document.createElement('p');empty.className='muted';empty.textContent='This workspace has no saved experiences yet.';root.append(empty)}for(const item of items){const label=document.createElement('label');label.className='target-option';const input=document.createElement('input');input.type='checkbox';input.value=item.id;input.checked=targetDraft.has(item.id);input.onchange=()=>{input.checked?targetDraft.add(item.id):targetDraft.delete(item.id)};const copy=document.createElement('span');const title=document.createElement('strong');title.textContent=item.title;const meta=document.createElement('small');meta.textContent=item.id===current?.id?'Open experience':'Updated '+relativeTime(item.updated);copy.append(title,meta);label.append(input,copy);root.append(label)}$('apply-target-picker').disabled=!items.length;$('target-picker-dialog').showModal()}
 function closeTargetPicker(){if($('target-picker-dialog').open)$('target-picker-dialog').close()}
@@ -153,7 +186,7 @@ function prepareConnection(){
 let operationApprovalResolve=null,operationApprovalCancelHandler=null;
 function settleOperationApproval(approved){const dialog=$('operation-confirmation-dialog');if(operationApprovalCancelHandler){dialog.removeEventListener('cancel',operationApprovalCancelHandler);operationApprovalCancelHandler=null}if(dialog.open)dialog.close();const resolve=operationApprovalResolve;operationApprovalResolve=null;resolve?.(approved)}
 function requestOperationApproval(items,request,coordination){const root=$('operation-confirmation-items');root.replaceChildren();$('operation-confirmation-request').textContent=String(request||'');if(coordination?.mode==='shared-contract'&&coordination.contract){const plan=document.createElement('div');plan.className='connection-plan';const label=document.createElement('span');label.textContent='SHARED CONNECTION';const summary=document.createElement('strong');summary.textContent=coordination.contract.summary;const detail=document.createElement('small');detail.textContent=coordination.contract.resources.length+' shared resource'+(coordination.contract.resources.length===1?'':'s')+' · '+coordination.contract.flows.length+' planned data flow'+(coordination.contract.flows.length===1?'':'s')+' · each app passed isolated checks';plan.append(label,summary,detail);root.append(plan)}for(const item of items){const row=document.createElement('div');row.className='operation-confirmation-item';const isNew=item.action==='create'||item.kind==='create'||(!item.experience&&!item.id)||item.expectedRevision===undefined;const title=document.createElement('strong');title.textContent=(isNew?'Create new experience · ':'Focused update · ')+String(item.title||'Untitled experience');row.append(title);const detail=String(item.request||item.prompt||'').trim();if(detail&&detail!==request){const planned=document.createElement('small');planned.textContent=detail;row.append(planned)}root.append(row)}return new Promise(resolve=>{operationApprovalResolve=resolve;operationApprovalCancelHandler=event=>{event.preventDefault();settleOperationApproval(false)};$('operation-confirmation-dialog').addEventListener('cancel',operationApprovalCancelHandler);$('operation-confirmation-dialog').showModal()})}
-async function open(id){await queue;current=await api('experiences/'+id);draft=null;$('revision-mode').value='update';controls();document.body.classList.remove('is-building');document.body.classList.add('has-experience');$('build-progress').hidden=true;await runtime(current.html,current.state,id);$('panel').hidden=true;$('workspace-panel').hidden=true;note('Saved · '+relativeTime(current.updated))}
+async function open(id){resetPrompt();await queue;current=await api('experiences/'+id);activeThoughtId=null;draft=null;$('revision-mode').value='update';controls();document.body.classList.remove('is-building','has-response');document.body.classList.add('has-experience');$('build-progress').hidden=true;await runtime(current.html,current.state,id);$('panel').hidden=true;$('workspace-panel').hidden=true;note('Saved · '+relativeTime(current.updated))}
 function showSource(){const tree=draft?.sourceTree||current?.sourceTree,entry=tree?.entry||'index.html';$('panel').hidden=false;$('panel-title').textContent=draft?'Review candidate':'Source';$('editor').hidden=false;$('title').hidden=false;$('publish').hidden=false;$('revisions').classList.remove('connections');$('revisions').replaceChildren();$('title').value=draft?.title||current?.title||'Untitled';$('editor').value=tree?.files?.[entry]??draft?.html??current?.html??'';$('editor').dataset.project=tree?'true':'false';$('source-editor-label').textContent=tree?'Editable source · '+entry:'HTML, CSS and JavaScript';}
 let oauthPopup=null,oauthExpectedOrigin=null,oauthPoll=null;
 const providerDescriptions={tinyfish:'Public web search and page retrieval',context7:'Framework and API documentation · no sign-in',openalex:'Academic literature search'};
@@ -287,8 +320,9 @@ async function renderCommands(){
    {label:'Connect sources',detail:'Browse context providers and MCP capabilities',kind:'Command',action:()=>{closeCommands();showConnections().catch(error=>note(error.message))}},
    {label:'Import an experience',detail:'Open a portable InfiniteBoard JSON export',kind:'Command',action:()=>{closeCommands();$('import-file').click()}}
   ];for(const command of commands)root.append(commandRow(command));
-  const activity=await api('activity?limit=8').catch(()=>[]);if(epoch!==commandEpoch)return;
-  if(activity.length){const heading=document.createElement('p');heading.className='command-section';heading.textContent='Recent intentions';root.append(heading);for(const item of activity)root.append(commandRow({label:item.prompt,detail:item.title+' · '+relativeTime(item.created),kind:'History',action:()=>{closeCommands();$('prompt').value=item.prompt;$('prompt').focus()}}))}
+  const [activity,thoughts]=await Promise.all([api('activity?limit=8').catch(()=>[]),api('workspace/thoughts?limit=8').catch(()=>[])]);if(epoch!==commandEpoch)return;
+  const entries=[...activity.map(item=>({type:'experience',...item})),...thoughts.map(item=>({type:'thought',...item}))].sort((a,b)=>b.created-a.created).slice(0,8);
+  if(entries.length){const heading=document.createElement('p');heading.className='command-section';heading.textContent='Recent intentions';root.append(heading);for(const item of entries)root.append(commandRow({label:item.prompt,detail:item.type==='thought'?'Thought · '+relativeTime(item.created):item.title+' · '+relativeTime(item.created),kind:'History',action:()=>{closeCommands();(item.type==='thought'?openThought(item.id):open(item.experience)).catch(error=>note(error.message))}}))}
   return;
  }
  if(query.length<2){root.append(commandRow({label:'Keep typing',detail:'Search uses two or more characters',kind:'Search',action:()=>$('command-search-input').focus()}));return}
@@ -303,7 +337,7 @@ $('command-palette').onclick=event=>{if(event.target===$('command-palette'))clos
 
 const closeAppMenu=()=>{$('app-menu').open=false};
 const setChromeHidden=hidden=>{document.body.classList.toggle('ui-hidden',hidden);$('toggle-ui')?.setAttribute('aria-pressed',String(hidden));if($('show-ui'))$('show-ui').hidden=!hidden;if(hidden){$('panel').hidden=true;closeWorkspaces();closeAppMenu()}};$('toggle-ui').onclick=()=>setChromeHidden(true);$('show-ui').onclick=()=>setChromeHidden(false);document.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){event.preventDefault();openCommands();return}if((event.metaKey||event.ctrlKey)&&event.key==='Enter'&&document.activeElement===$('prompt')){event.preventDefault();$('prompt-form').requestSubmit();return}if(event.key==='Escape'){if($('command-palette').open)closeCommands();else if(document.body.classList.contains('ui-hidden'))setChromeHidden(false);else{$('panel').hidden=true;closeWorkspaces();closeAppMenu()}}});$('source').onclick=()=>{closeAppMenu();showSource()};$('connectors').onclick=()=>showConnections().catch(e=>note(e.message));$('close').onclick=()=>{$('panel').hidden=true};$('review-candidate').onclick=showSource;
-$('home').onclick=async()=>{await queue;generation?.abort();clearMaterialization();unload();current=null;draft=null;controls();document.body.classList.remove('is-building','has-experience');$('panel').hidden=true;closeWorkspaces();$('build-progress').hidden=true;$('build-progress').classList.remove('is-ready','is-overlay');$('surface').hidden=true;$('welcome').hidden=false;await list();note('')};
+$('home').onclick=async()=>{await queue;generation?.abort();clearMaterialization();unload();current=null;activeThoughtId=null;draft=null;resetPrompt();controls();document.body.classList.remove('is-building','has-experience','has-response');$('panel').hidden=true;closeWorkspaces();$('build-progress').hidden=true;$('build-progress').classList.remove('is-ready','is-overlay');$('surface').hidden=true;$('welcome').hidden=false;await list();note('')};
 $('revision-mode').onchange=controls;
  $('publish').onclick=async()=>{try{await queue;const baseTree=draft?.sourceTree||current?.sourceTree;let html=$('editor').value,sourceTree;if(baseTree){const entry=baseTree.entry||'index.html',candidate={...baseTree,files:{...baseTree.files,[entry]:$('editor').value}},compiled=await api('compile',candidate);html=compiled.html;sourceTree=compiled.source}else sourceTree=undefined;const targetId=draft?.branchId||current?.id,targetRevision=draft?.branchRevision||current?.active,data=await api('experiences',{experience:targetId,expectedRevision:targetRevision,title:$('title').value,html,prompt:draft?.prompt||current?.prompt||'',context:draft?.context||current?.context||{},sourceTree});if(draft?.state)await api('experiences/'+data.id+'/state',draft.state);await open(data.id);await list();note(draft?.branchId?'Branch saved.':'Revision saved. You can restore the previous version from history.')}catch(e){note(e.message)}};
 $('history').onclick=async()=>{if(!current)return;closeAppMenu();current=await api('experiences/'+current.id);$('panel').hidden=false;$('panel-title').textContent='Revision history';$('revisions').classList.remove('connections');$('editor').hidden=true;$('title').hidden=true;$('publish').hidden=true;$('revisions').replaceChildren();for(const r of current.history){const b=document.createElement('button');b.className='revision-item';b.textContent=(r.id===current.active?'Current · ':'Restore · ')+new Date(r.created).toLocaleString();b.onclick=async()=>{await queue;await api('experiences/'+current.id+'/restore',{revision:r.id});await open(current.id)};$('revisions').append(b)}};
@@ -342,21 +376,36 @@ $('prompt-form').onsubmit=async e=>{
  startBuild(prompt);note(scope==='experience'?(starting?'Adapting this experience in the background…':'Your environment is taking shape…'):'Inspecting the '+(scope==='selection'?'selected experiences':'current workspace')+' in the background…');
  try{
   await queue;
-  const request={prompt,experience:starting?.id,expectedRevision:starting?.active,revisionMode,scope,targetExperiences,sourceFiles:sourceFiles.map(({name,type,size,text,pdfBase64,officeBase64})=>({name,type,size,text,pdfBase64,officeBase64}))};
+  const request={prompt,experience:starting?.id,expectedRevision:starting?.active,revisionMode,scope,targetExperiences,replyToThoughtId:activeThoughtId,sourceFiles:sourceFiles.map(({name,type,size,text,pdfBase64,officeBase64})=>({name,type,size,text,pdfBase64,officeBase64}))};
   const result=await streamGenerate(request,generation.signal,applyBuildEvent);
   if(typeof result.response==='string'&&result.response.trim()){
-   document.body.classList.remove('is-building');$('build-progress').hidden=true;
-   if(starting){$('surface').hidden=false;$('welcome').hidden=true}else{$('surface').hidden=true;$('welcome').hidden=false}
-   $('operation-response-title').textContent='Response';$('operation-response-text').textContent=result.response.trim();$('operation-response-dialog').showModal();note('No application changes were made.');return;
+   await saveAndShowThought(result.response.trim(),prompt,starting?.id||null,result.model);return;
   }
   if(result.operation){
    const items=Array.isArray(result.operation.items)?result.operation.items:[];
-   if(!items.length){document.body.classList.remove('is-building');$('build-progress').hidden=true;if(starting){$('surface').hidden=false;$('welcome').hidden=true}else{$('surface').hidden=true;$('welcome').hidden=false}const response=String(result.operation.response||'').trim();if(response){$('operation-response-text').textContent=response;$('operation-response-dialog').showModal()}note('No experience changes were made.');return}
+   if(!items.length){
+    const response=String(result.operation.response||'').trim();
+    if(response){
+     await saveAndShowThought(response,prompt,starting?.id||null,result.model);
+    }else{
+     document.body.classList.remove('is-building');
+     $('build-progress').hidden=true;
+     if(starting){
+      $('surface').hidden=false;
+      $('welcome').hidden=true;
+     }else{
+      $('surface').hidden=true;
+      $('welcome').hidden=false;
+     }
+     note('No experience changes were made.');
+    }
+    return;
+   }
    const approved=await requestOperationApproval(items,prompt,result.operation.coordination);
    if(!approved){clearMaterialization();document.body.classList.remove('is-building');$('build-progress').hidden=true;if(starting){$('surface').hidden=false;$('welcome').hidden=true}else{$('surface').hidden=true;$('welcome').hidden=false}note('No changes applied. Existing experiences are unchanged.');return}
    setBuildState('persist-update-context','active','Saving the verified coordinated changes.');$('build-stage').dataset.active='save';$('build-caption').textContent='Saving '+items.length+' verified experience updates together.';
    const published=await api('experiences/batch',{items}),savedItems=Array.isArray(published.items)?published.items:[];
-   $('prompt').value='';sourceFiles.splice(0);renderSourceFiles();
+   resetPrompt();sourceFiles.splice(0);renderSourceFiles();
    const startingIndex=items.findIndex(item=>item.experience&&item.experience===starting?.id),openId=savedItems[startingIndex>=0?startingIndex:0]?.id;
    if(!openId)throw new Error('Coordinated changes were saved, but no experience id was returned.');
    await open(openId);await list();note('Coordinated update saved to '+items.length+' experience'+(items.length===1?'':'s')+' · '+result.model);
@@ -368,7 +417,7 @@ $('prompt-form').onsubmit=async e=>{
   setBuildState('persist-update-context','active',revisionMode==='copy'?'Saving the derived experience and its independent data.':'Saving the verified experience so you can return to it anytime.');$('build-stage').dataset.active='save';$('build-heading').textContent='Making it yours';$('build-caption').textContent='The verified revision is being saved so you can return to it anytime.';
   const targetId=draft.branchId||starting?.id,targetRevision=draft.branchRevision||starting?.active,saved=await api('experiences',{experience:targetId,expectedRevision:targetRevision,title:draft.title,html:draft.html,prompt:draft.prompt||prompt,context:draft.context||{},sourceTree:draft.sourceTree});
   if(Object.keys(draft.state||{}).length)await api('experiences/'+saved.id+'/state',draft.state);
-  setBuildState('persist-update-context','complete','Saved to this workspace.');$('prompt').value='';sourceFiles.splice(0);renderSourceFiles();await open(saved.id);await list();note(revisionMode==='copy'?'New branch created · '+result.model:(starting?'Revision saved':'Experience created')+' · '+result.model);
+  setBuildState('persist-update-context','complete','Saved to this workspace.');resetPrompt();sourceFiles.splice(0);renderSourceFiles();await open(saved.id);await list();note(revisionMode==='copy'?'New branch created · '+result.model:(starting?'Revision saved':'Experience created')+' · '+result.model);
  }catch(e){
   if(draft){draft.unsaved=true;$('review-candidate').hidden=false;$('review-candidate').textContent='Review unsaved candidate'}
   document.body.classList.remove('is-building');clearMaterialization();$('build-progress').classList.remove('is-overlay');$('build-progress').setAttribute('aria-busy','false');
@@ -377,7 +426,8 @@ $('prompt-form').onsubmit=async e=>{
   if(starting){$('build-progress').hidden=true;$('surface').hidden=false}else $('build-progress').classList.add('is-ready');note(draft?'Verified candidate retained for review · '+e.message:e.name==='AbortError'?'Cancelled':e.message)
  }finally{generation=null;$('generate').disabled=false;$('cancel').hidden=true;$('revision-mode').disabled=false;$('operation-scope').disabled=false;renderScopeControls()}
 };
-function resizePrompt(){const field=$('prompt');field.style.height='auto';field.style.height=Math.min(field.scrollHeight,112)+'px'}
+function resizePrompt(){const field=$('prompt');field.style.height='auto';field.style.height=Math.min(field.value?field.scrollHeight:31,112)+'px'}
+function resetPrompt(){const field=$('prompt');field.value='';field.style.height='';resizePrompt()}
 $('prompt').addEventListener('input',resizePrompt);
 for(const starter of document.querySelectorAll('[data-intention]'))starter.onclick=()=>{$('prompt').value=starter.dataset.intention;resizePrompt();$('prompt').focus()};
 $('overview-context').onclick=()=>showConnections().catch(error=>note(error.message));

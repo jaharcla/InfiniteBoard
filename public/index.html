@@ -199,15 +199,16 @@
         <span id="composer-title">Ask, make, or change anything</span>
         <textarea id="prompt" rows="1" placeholder="Describe what you want to make possible…" required maxlength="10000" autocomplete="off"></textarea>
       </label>
-      <select id="revision-mode" aria-label="Revision action" hidden>
-        <option value="update">Add or change in this app</option>
-        <option value="rework">Rework this app</option>
-        <option value="copy">Create a separate copy</option>
-      </select>
       <button id="generate" type="submit">Send</button>
       <button id="cancel" type="button" hidden>Cancel</button>
       <details id="creation-options" class="creation-options">
         <summary>Reach &amp; options</summary>
+        <label class="revision-action-label" for="revision-mode">If this changes an experience</label>
+        <select id="revision-mode" aria-label="Revision action" hidden>
+          <option value="update">Continue this experience</option>
+          <option value="rework">Rework this experience</option>
+          <option value="copy">Make a separate copy</option>
+        </select>
         <div id="scope-controls">
           <label for="operation-scope">Use this intention with</label>
           <select id="operation-scope" aria-label="Operation scope">

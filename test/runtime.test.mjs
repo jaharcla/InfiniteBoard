@@ -137,6 +137,141 @@ test('interactive candidate previews can read workspace context and services but
  }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
 });
 
+test('direct thoughts persist by workspace and remain separate from revision history',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ib-thoughts-')),path=join(dir,'db.sqlite');let store=createStore(path);
+ try{
+  const a=store.defaultWorkspaceId,b=store.createWorkspace({name:'Other'}).id;
+  const experience=store.saveForWorkspace(a,{title:'A working tool',html:'<h1>Tool</h1>',prompt:'Make a tool'});
+  const thought=store.addThought(a,{prompt:'What does this mean?',response:'It means this.',experienceId:experience.id});
+  assert.equal(store.listThoughts(a)[0].id,thought.id);assert.equal(store.listThoughts(a)[0].response,'It means this.');
+  assert.equal(store.listThoughts(b).length,0);assert.equal(store.read(experience.id).history.length,1);
+  assert.throws(()=>store.addThought(b,{prompt:'Cross-workspace',response:'No',experienceId:experience.id}),/not found/i);
+  store.close();store=createStore(path);
+  assert.equal(store.listThoughts(a)[0].prompt,'What does this mean?');
+ }finally{store.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('workspace thoughts API preserves response and denies cross-workspace access',async()=>{
+ const store=createStore(),other=store.createWorkspace({name:'Other'}).id,{srv,url}=await server(store);
+ try{
+  const headers={'content-type':'application/json'},created=await fetch(url+'/api/workspace/thoughts',{method:'POST',headers,body:JSON.stringify({prompt:'How might this work?',response:'By connecting intentions.'})});
+  assert.equal(created.status,201);const thought=await created.json();assert.equal(thought.response,'By connecting intentions.');
+  const list=await fetch(url+'/api/workspace/thoughts');assert.equal((await list.json())[0].id,thought.id);
+  const otherRead=await fetch(url+'/api/workspace/thoughts/'+thought.id,{headers:{'X-InfiniteBoard-Workspace':other}});assert.equal(otherRead.status,404);
+  assert.equal((await fetch(url+'/api/workspace/thoughts/'+thought.id)).status,200);
+ }finally{await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('a follow-up receives workspace-scoped thoughts as bounded context',async()=>{
+ const store=createStore(),other=store.createWorkspace({name:'Other'}).id,{srv,url}=await server(store);
+ try{
+  store.addThought(store.defaultWorkspaceId,{prompt:'I am comparing two paths',response:'The first path costs less.'});
+  store.addThought(other,{prompt:'Private note',response:'Never cross workspace boundaries.'});
+  const response=await fetch(url+'/api/context',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'How do these possibilities change?'})});
+  assert.equal(response.status,200);const context=await response.json();
+  assert.match(JSON.stringify(context.workspace.recentThoughts),/first path costs less/);
+  assert.doesNotMatch(JSON.stringify(context.workspace.recentThoughts),/Never cross workspace boundaries/);
+ }finally{await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('follow-up chain stays bounded and cannot cross workspace boundaries',async()=>{
+ const store=createStore(),other=store.createWorkspace({name:'Private'}).id,{srv,url}=await server(store);
+ try{
+  const a=store.defaultWorkspaceId,first=store.addThought(a,{prompt:'Compare route A and B',response:'Route A costs less.'});
+  const second=store.addThought(a,{prompt:'What about speed?',response:'Route B is faster.',parentThoughtId:first.id});
+  store.addThought(other,{prompt:'Private',response:'Private answer'});
+  assert.deepEqual(store.thoughtChain(a,second.id).map(item=>item.prompt),['Compare route A and B','What about speed?']);
+  assert.throws(()=>store.addThought(other,{prompt:'Steal context',response:'No',parentThoughtId:second.id}),/not found/i);
+  assert.throws(()=>store.thoughtChain(other,second.id),/not found/i);
+  const response=await fetch(url+'/api/context',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'Can this become interactive?',replyToThoughtId:second.id})});
+  assert.equal(response.status,200);const context=await response.json();
+  assert.deepEqual(context.workspace.recentThoughts.map(item=>item.prompt),['Compare route A and B','What about speed?']);
+  assert.doesNotMatch(JSON.stringify(context.workspace.recentThoughts),/Private/);
+ }finally{await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('saving a direct response failure keeps the answer visible and the request intact',async()=>{
+ const store=createStore(),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'What do you want to make possible?'}).waitFor();
+  await page.route('**/api/generate/stream',route=>route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'complete',response:'An answer worth keeping.',model:'fixture'})+'\n\n'}));
+  await page.route('**/api/workspace/thoughts',route=>route.request().method()==='POST'?route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Storage unavailable'})}):route.continue());
+  await page.locator('#prompt').fill('Help me decide');await page.locator('#generate').click();
+  await page.getByText('An answer worth keeping.',{exact:true}).waitFor();
+  assert.equal(await page.locator('#prompt').inputValue(),'Help me decide');
+  assert.match(await page.locator('.response-continuation').textContent(),/Not saved/);
+  assert.equal(store.listThoughts(store.defaultWorkspaceId).length,0);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('direct responses remain in the working surface for continued intention',async()=>{
+ const store=createStore(),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'What do you want to make possible?'}).waitFor();
+  await page.route('**/api/generate/stream',route=>route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'start'})+'\n\n'+'data: '+JSON.stringify({type:'complete',response:'A direct answer that should remain part of the working board.',model:'fixture'})+'\n\n'}));
+  await page.locator('#prompt').fill('Help me think through this question');await page.locator('#generate').click();
+  await page.getByText('A direct answer that should remain part of the working board.',{exact:true}).waitFor();
+  assert.equal(await page.locator('#operation-response-dialog[open]').count(),0);
+  assert.equal(await page.locator('#surface .response-surface').count(),1);
+  assert.equal(await page.locator('#prompt').isVisible(),true);
+  assert.equal(store.list().length,0);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('a direct response is saved and can be reopened without making an app',async()=>{
+ const store=createStore(),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.getByRole('heading',{name:'What do you want to make possible?'}).waitFor();
+  await page.route('**/api/generate/stream',route=>route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'complete',response:'An answer that continues later.',model:'fixture'})+'\n\n'}));
+  await page.locator('#prompt').fill('What should I notice?');await page.locator('#generate').click();
+  await page.getByText('An answer that continues later.',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('#prompt').value==='');
+  assert.equal(store.listThoughts(store.defaultWorkspaceId).length,1);
+  await page.reload();await page.getByText('What should I notice?',{exact:true}).click();
+  await page.getByText('An answer that continues later.',{exact:true}).waitFor();
+  assert.equal(store.list().length,0);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('reopened direct response formats emphasis safely without injecting markup',async()=>{
+ const store=createStore(),thought=store.addThought(store.defaultWorkspaceId,{prompt:'Explain the risk',response:'A **bold** idea.\n\n<script>window.evil=true</script> stays text.'}),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);
+  await page.getByText('Explain the risk',{exact:true}).click();
+  assert.equal(await page.locator('.response-answer strong').textContent(),'bold');
+  assert.match(await page.locator('.response-answer').innerText(),/<script>window.evil=true<\/script>/);
+  assert.equal(await page.locator('.response-answer script').count(),0);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+
+test('workspace inspection responses stay on the surface and persist without changing experiences',async()=>{
+ const store=createStore(),fixture=store.save({title:'Existing',html:'<h1>Existing</h1>',prompt:'Create existing'}),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.locator('#saved .saved-item').filter({hasText:'Existing'}).click();
+  await page.route('**/api/generate/stream',route=>route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify({type:'complete',operation:{scope:'workspace',items:[],response:'The existing experience remains unchanged.'},model:'fixture'})+'\n\n'}));
+  await page.locator('#prompt').fill('Explain the relationship without changing anything');await page.locator('#generate').click();
+  await page.getByText('The existing experience remains unchanged.',{exact:true}).waitFor();
+  assert.equal(await page.locator('#operation-response-dialog[open]').count(),0);
+  assert.equal(store.read(fixture.id).history.length,1);assert.equal(store.listThoughts(store.defaultWorkspaceId).length,1);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
+test('ordinary follow-up keeps the update action implicit and advanced actions available',async()=>{
+ const store=createStore(),item=store.save({title:'The working app',html:'<h1>Working app</h1>',prompt:'Make a working app'}),{srv,url}=await server(store);let browser;
+ try{
+  browser=await launchBrowser({headless:true});const page=await browser.newPage();await page.goto(url);await page.locator('#saved .saved-item').filter({hasText:'The working app'}).click();
+  await page.locator('#name').getByText('The working app').waitFor();
+  assert.equal(await page.locator('#revision-mode').isVisible(),false);
+  assert.equal(await page.locator('#generate').textContent(),'Send');
+  await page.locator('#creation-options').evaluate(element=>element.open=true);
+  assert.equal(await page.locator('#revision-mode').isVisible(),true);
+  await page.locator('#revision-mode').selectOption('copy');
+  assert.equal(await page.locator('#revision-mode').inputValue(),'copy');
+  assert.equal(store.read(item.id).history.length,1);
+ }finally{await browser?.close();await new Promise(resolve=>srv.close(resolve));store.close()}
+});
+
 test('verified candidate remains reviewable and retryable after a temporary save failure',async()=>{
  const store=createStore(),{srv,url}=await server(store);let browser;
  try{
