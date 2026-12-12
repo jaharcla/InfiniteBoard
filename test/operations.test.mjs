@@ -31,3 +31,12 @@ test('shared contracts reject missing target assignments and unmatched flows',()
  const unmatchedFlow={...sharedContract,targets:[sharedContract.targets[0],{...sharedContract.targets[1],writes:[]}],flows:[{...sharedContract.flows[0],fromAction:1,toAction:0}]};
  assert.throws(()=>parseOperationPlan(JSON.stringify({actions:coordinatedActions,coordination:{mode:'shared-contract',contract:unmatchedFlow}}),apps.map(app=>app.id)),/write|read|direction/i);
 });
+
+test('shared contracts accept numeric strings for versions and action indexes',()=>{
+ const contract={...sharedContract,resources:[{...sharedContract.resources[0],schemaVersion:'1'}],targets:sharedContract.targets.map(target=>({...target,actionIndex:String(target.actionIndex)})),flows:sharedContract.flows.map(flow=>({...flow,fromAction:String(flow.fromAction),toAction:String(flow.toAction)}))};
+ const plan=parseOperationPlan(JSON.stringify({actions:coordinatedActions,coordination:{mode:'shared-contract',contract}}),apps.map(app=>app.id));
+ assert.equal(plan.coordination.contract.resources[0].schemaVersion,1);
+ assert.equal(plan.coordination.contract.targets[0].actionIndex,0);
+ assert.equal(plan.coordination.contract.flows[0].fromAction,0);
+ assert.equal(plan.coordination.contract.flows[0].toAction,1);
+});

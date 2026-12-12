@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {parseGeneratedExperience} from '../provider-parser.mjs';
 import {buildExperience,progressiveDocument} from '../lib/builder.mjs';
+import {projectFileHashes,projectSourceHash} from '../lib/project.mjs';
 import {verifyExperience} from '../lib/browser-verifier.mjs';
 import {createProvider} from '../lib/provider.mjs';
 const doc=(body,title='Lab')=>'<!doctype html><html><head><title>'+title+'</title></head><body>'+body+'</body></html>';
@@ -62,6 +63,58 @@ test('Chromium detects script errors and rejects empty previews',async()=>{
 test('Chromium verifier rejects form controls blocked by the experience sandbox',async()=>{
  const result=await verifyExperience(doc('<form><label>Amount <input type="number"></label><button type="submit">Add</button></form>'));
  assert.equal(result.ok,false);assert.match(result.interactionFailures.join(' '),/Native form elements cannot submit in the sandbox/);
+});
+test('builder retries a transient browser timeout without spending a repair attempt',async()=>{
+ const html=doc('<button>Stable</button>');let modelCalls=0,verifierCalls=0,progress=[];
+ const complete=async()=>{modelCalls++;return {html,title:'Lab',model:'fixture'}};
+ const verify=async()=>++verifierCalls===1?{ok:false,errors:["locator.waitFor: Timeout 18000ms exceeded.\nCall log:\n  - waiting for locator('iframe').contentFrame().locator('body')"]}:{ok:true,errors:[],interactionFailures:[],summary:{text:'Stable'}};
+ const result=await buildExperience({prompt:'keep working',context:{},complete,verify,onProgress:event=>progress.push(event)});
+ assert.equal(modelCalls,1);assert.equal(verifierCalls,2);assert.equal(result.verification.ok,true);
+ assert.ok(progress.some(event=>event.phase==='verifying'&&event.retry));
+});
+test('builder repairs a failed patch against source files, never compiled output',async()=>{
+ const project={entry:'index.html',files:{'index.html':doc('<button id="add">Add</button>')}};
+ const patch={kind:'infiniteboard/project-patch@1',strategy:'extend',baseHash:projectSourceHash(project),baseFiles:projectFileHashes(project),operations:[{op:'replace',path:'index.html',find:'<button id="add">Add</button>',replace:'<button id="add">Add</button><button id="clear">Clear</button>'}]};
+ let modelCalls=0,verifierCalls=0,repair;
+ const complete=async messages=>{modelCalls++;if(modelCalls===2)repair=JSON.parse(messages[1].content).repair;return {revision:patch,title:'Ledger',model:'fixture'}};
+ const verify=async()=>++verifierCalls===1?{ok:false,errors:['layout is broken'],summary:{text:'Ledger'}}:{ok:true,errors:[],interactionFailures:[],summary:{text:'Ledger'}};
+ const result=await buildExperience({prompt:'add clear',context:{},previous:{id:'11111111-1111-4111-8111-111111111111',title:'Ledger',project,state:{n:2}},complete,verify,onProgress:()=>{}});
+ assert.equal(modelCalls,2);assert.equal(verifierCalls,2);assert.equal(result.revision.mode,'patch');
+ assert.deepEqual(repair.failedPatch,patch.operations);
+ assert.equal(Object.hasOwn(repair,'failedSource'),false);
+ assert.match(repair.repairNote,/Copy every find anchor verbatim/);
+});
+test('builder tells the model its exact failed patch and requires verbatim anchors',async()=>{
+ const project={entry:'index.html',files:{'index.html':doc('<button id="add">Add</button>')}};
+ const base={kind:'infiniteboard/project-patch@1',strategy:'extend',baseHash:projectSourceHash(project),baseFiles:projectFileHashes(project)};
+ const badPatch={...base,operations:[{op:'replace',path:'index.html',find:'<button>Add</button>',replace:'<button>Add</button>'}]};
+ const goodPatch={...base,operations:[{op:'replace',path:'index.html',find:'<button id="add">Add</button>',replace:'<button id="add">Add</button><button id="extra">Extra</button>'}]};
+ let modelCalls=0,repair;
+ const complete=async messages=>{modelCalls++;if(modelCalls===2)repair=JSON.parse(messages[1].content).repair;return {revision:modelCalls===1?badPatch:goodPatch,title:'Ledger',model:'fixture'}};
+ const verify=async()=>({ok:true,errors:[],interactionFailures:[],summary:{text:'Ledger'}});
+ const result=await buildExperience({prompt:'add extra',context:{},previous:{id:'11111111-1111-4111-8111-111111111111',title:'Ledger',project,state:{n:2}},complete,verify,onProgress:()=>{}});
+ assert.equal(modelCalls,2);assert.equal(result.revision.mode,'patch');
+ assert.match(repair.error,/anchor must match exactly once/i);
+ assert.deepEqual(repair.failedPatch,badPatch.operations);
+ assert.match(repair.repairNote,/copied verbatim/);
+});
+test('builder rejects a standalone document that references local files',async()=>{
+ const html='<!doctype html><html><body><div id="root"></div><script type="module" src="./main.tsx"></script></body></html>';
+ let calls=0,repair;
+ const complete=async messages=>{calls++;if(calls===2)repair=JSON.parse(messages[1].content).repair;return {html,title:'Lab',model:'fixture'}};
+ const verify=async()=>({ok:true,errors:[],interactionFailures:[],summary:{text:'root'}});
+ await assert.rejects(buildExperience({prompt:'build it',context:{},complete,verify}),/Standalone HTML cannot load/);
+ assert.equal(calls,2);
+ assert.match(repair.error,/Standalone HTML cannot load/);
+});
+test('builder rejects standalone JSX that the runtime cannot execute',async()=>{
+ const html='<!doctype html><html><body><div id="root"></div><script type="text/babel">ReactDOM.createRoot(root).render(<App/>)</script></body></html>';
+ const complete=async()=>({html,title:'Lab',model:'fixture'});
+ await assert.rejects(buildExperience({prompt:'build it',context:{},complete,verify:async()=>({ok:true,errors:[]})}),/text\/babel/);
+});
+test('Chromium verifier does not count escape artifacts as visible content',async()=>{
+ const result=await verifyExperience(doc('<p>\\n\\n\\n</p>'));
+ assert.equal(result.ok,false);
 });
 test('builder includes interaction failures in repair feedback',async()=>{
  const bad=doc('<form><button type="submit">Save</button></form>'),good=doc('<section role="group"><button type="button">Save</button></section>');let calls=0,repair='';

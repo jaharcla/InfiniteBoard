@@ -37,6 +37,29 @@ test('parser accepts a project patch returned as the top-level JSON object',()=>
  assert.equal(parsed.revision.operations[0].path,'app.js');
 });
 
+test('parser recovers a bare JSON patch that follows explanatory prose',()=>{
+ const patch={kind:'infiniteboard/project-patch@1',strategy:'extend',baseHash:'abc',baseFiles:{'index.html':'h'},operations:[{op:'create',path:'app.js',content:'export const ok=true;'}]};
+ const parsed=parseGeneratedExperience('I corrected the anchor and re-emitted the patch.\n\n'+JSON.stringify({title:'Model Lab',revision:patch}));
+ assert.equal(parsed.title,'Model Lab');
+ assert.equal(parsed.revision.kind,'infiniteboard/project-patch@1');
+ assert.equal(parsed.revision.operations[0].path,'app.js');
+});
+
+test('parser recovers JSON with raw newlines inside string values',()=>{
+ const patch={kind:'infiniteboard/project-patch@1',strategy:'extend',baseHash:'abc',baseFiles:{'index.html':'h'},operations:[{op:'create',path:'app.js',content:'line one\nline two'}]};
+ const text='Here is the patch.\n\n```json\n'+JSON.stringify({revision:patch}).replace(/\\n/g,'\n')+'\n```';
+ const parsed=parseGeneratedExperience(text);
+ assert.equal(parsed.revision.operations[0].content,'line one\nline two');
+});
+
+test('parser decodes a JSON-escaped HTML document without losing content',()=>{
+ const html='<!doctype html><html><head><title>Lab</title></head><body><h1 class="hero">Visible</h1></body></html>';
+ const escaped=JSON.stringify(html).slice(1,-1);
+ const parsed=parseGeneratedExperience(escaped);
+ assert.equal(parsed.html,html);
+ assert.doesNotMatch(parsed.html,/\\n|\\"/);
+});
+
 test('provider parse failures retain bounded request and response diagnostics for the caller',async()=>{
  const original=globalThis.fetch,traces=[];
  try{

@@ -1,3 +1,34 @@
+function escapeControlCharacters(text){
+ let out='',inString=false,escaped=false;
+ for(const char of text){
+  if(inString){
+   if(escaped){out+=char;escaped=false;continue}
+   if(char==='\\'){out+=char;escaped=true;continue}
+   if(char==='"'){out+=char;inString=false;continue}
+   const code=char.codePointAt(0);
+   if(code<0x20){out+='\\u'+code.toString(16).padStart(4,'0');continue}
+   out+=char;continue;
+  }
+  if(char==='"')inString=true;
+  out+=char;
+ }
+ return out;
+}
+function decodeEscapedDocument(text){
+ if(typeof text!=='string'||text.length>300000||/[\r\n]/.test(text))return null;
+ if(!/\\["\\/nrt]|\\u[0-9a-fA-F]{4}/.test(text))return null;
+ try{const decoded=JSON.parse('"'+text+'"');return typeof decoded==='string'&&decoded!==text&&/<html[\s>]/i.test(decoded)?decoded:null}catch{return null}
+}
+function parseJsonBody(body){
+ const attempts=[body],first=body.indexOf('{'),last=body.lastIndexOf('}');
+ if(first>=0&&last>first)attempts.push(body.slice(first,last+1));
+ for(const attempt of attempts){
+  try{const parsed=JSON.parse(attempt);if(parsed!==attempt)return parsed}catch{}
+  const repaired=escapeControlCharacters(attempt);
+  if(repaired!==attempt)try{const parsed=JSON.parse(repaired);if(parsed!==repaired)return parsed}catch{}
+ }
+ return null;
+}
 function extract(value,depth=0){
  if(depth>6||value==null)return null;
  if(Array.isArray(value)){
@@ -17,7 +48,7 @@ function extract(value,depth=0){
      return {title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):'Generated experience',project:{entry:value.project.entry||'index.html',files:value.project.files,...(value.project.backend?{backend:value.project.backend}:value.backend?{backend:value.backend}:{})},...meta};
    }
    if(typeof value.html==='string'){
-     const doc=extract(value.html,depth+1);
+     const doc=extract(decodeEscapedDocument(value.html)||value.html,depth+1);
      if(doc)return {...doc,...meta,title:typeof value.title==='string'&&value.title.trim()?value.title.trim().slice(0,120):doc.title};
    }
    return null;
@@ -30,7 +61,9 @@ function extract(value,depth=0){
    :[...[...t.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map(match=>match[1].trim()),t];
   for(const body of bodies){
    if(!body)continue;
-   try{const parsed=JSON.parse(body);if(parsed!==body)return extract(parsed,depth+1)}catch{}
+   const decoded=decodeEscapedDocument(body);
+   if(decoded){const doc=extract(decoded,depth+1);if(doc)return doc}
+   const parsed=parseJsonBody(body);if(parsed!==null)return extract(parsed,depth+1);
    const end=body.toLowerCase().lastIndexOf('</html>');
    if(end<0)continue;
    const starts=[...body.slice(0,end).matchAll(/<!doctype\s+html[^>]*>\s*<html[\s>]|<!doctype\s+html[^>]*>|<html[\s>]/gi)];
