@@ -410,7 +410,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   const priorBackend=previousProject?.backend||prior?.sourceTree?.backend;
   if(sourceTree){if(priorBackend&&!sourceTree.backend)sourceTree={...sourceTree,backend:priorBackend}}
   else sourceTree=await htmlSourceProject(output.html,priorBackend)||undefined;
-  const candidate=payload.parse({title:output.title,html:output.html,sourceTree,...input,context:{...packet,project:output.manifest,build:{model:output.model,route:output.route,usage:output.usage,attempts:output.attempts,revision:output.revision}}});
+  const candidate=payload.parse({title:output.title,html:output.html,sourceTree,...input,context:{...packet,sourceFiles:input.sourceFiles,project:output.manifest,build:{model:output.model,route:output.route,usage:output.usage,attempts:output.attempts,revision:output.revision}}});
   if(signal.aborted)throw new Error('Cancelled');
   onProgress({type:'tree',id:'design-build',state:'complete',detail:'A candidate experience has been generated.'});
   onProgress({type:'tree',id:'execute-inspect-refine',state:'complete',detail:'Compiled and passed browser verification.'});
@@ -423,7 +423,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
   if(activeGenerations>=MAX_CONCURRENT_GENERATIONS)return res.status(409).json({error:'Generation capacity is full; retry when an active build finishes.'});
   activeGenerations++;const controller=new AbortController();const abort=()=>{if(!res.writableEnded)controller.abort()};res.on('close',abort);
   let lastActivityTime=Date.now();const activityCheck=setInterval(()=>{const idleMs=Date.now()-lastActivityTime;if(idleMs>45000){clearInterval(activityCheck);controller.abort()}},5000);
-  try{res.json(await buildCandidate(input,controller.signal,null,()=>{lastActivityTime=Date.now()}))}catch(e){if(!res.headersSent&&!res.destroyed)res.status(e.status||502).json({error:'Generation failed; previous revision unchanged. '+String(e.message).slice(0,200),...generationDiagnostics(e)})}finally{activeGenerations--;clearInterval(activityCheck);res.off('close',abort)}
+  try{res.json(await buildCandidate(input,controller.signal,()=>{lastActivityTime=Date.now()}))}catch(e){if(!res.headersSent&&!res.destroyed)res.status(e.status||502).json({error:'Generation failed; previous revision unchanged. '+String(e.message).slice(0,200),...generationDiagnostics(e)})}finally{activeGenerations--;clearInterval(activityCheck);res.off('close',abort)}
  });
  app.post('/api/generate/stream',async(req,res)=>{
   const input=await parseGoal(req.body);input.workspaceId=workspaceIdFor(req);
