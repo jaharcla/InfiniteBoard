@@ -1,0 +1,32 @@
+============================================================
+ICM Structural Validation
+============================================================
+
+[1/3] Checking required files...
+✓ AGENTS.md
+✓ 01_product/INTENT.md
+✓ 01_product/JUDGMENT.md
+✓ 02_system/MAP.md
+✓ 02_system/INVARIANTS.md
+✓ 03_work/EVIDENCE.md
+✓ 03_work/STATUS.md
+✓ 03_work/MAINTAIN.md
+✓ 04_history/REASONING.md
+✓ 04_history/DECISIONS.md
+✓ 05_validation/PROTOCOL.md
+✓ 05_validation/RESULTS.md
+✓ All required files present
+
+[2/3] Checking markdown links...
+✓ All links resolve
+
+[3/3] Checking entry point navigation...
+✓ Entry point has navigation table
+
+============================================================
+✓ Structural validation passed
+============================================================
+
+Note: Structural check does not prove semantic accuracy,
+factual correctness, or agent behavior effectiveness.
+See PROTOCOL.md for behavioral evaluation methodology.

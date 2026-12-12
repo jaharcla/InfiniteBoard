@@ -1,0 +1,33 @@
+# Evidence ledger — dated claims with provenance and limits
+
+**Last updated**: 2026-12-12  
+**Purpose**: Track what is actually verified vs. inferred vs. reported  
+**Method**: Stable IDs, provenance, explicit limits, supersession tracking
+
+| ID | Kind | Source and observation | Limits / next check |
+|---|---|---|---|
+| E01 | Report | User reported two Sonnet 5 generations at ~168-170s, ~10k output tokens, HTTP 499 and aborted generation | 499 alone doesn't identify cause; reproduce with request IDs, correlate client/server/provider cancellation |
+| E02 | Code snapshot | Supplied `server.mjs` lines 405, 413: `setTimeout(()=>controller.abort(), input.scope==='experience'?160000:420000)` | Establishes absolute deadline in this snapshot, not live process or causal trace of E01 |
+| E03 | Code snapshot | Supplied `context.mjs` lines 25-47: text chunks ~4200 chars, ranked globally; `sourceCandidates.slice(0,8)` | Explains finite prompt excerpts, not complete inventory of runtime APIs or upload persistence |
+| E04 | Code snapshot | `lib/provider.mjs` uses `onDelta` for accumulated content/text/tool arguments in SSE parsing; signal passed to provider fetch | Must verify actual wiring and provider idle/first-token/nonstream phases |
+| E05 | Agent report | Reported 45s activity watchdog and top-32 excerpts for one file; claimed complete access and 84/87 tests passing | Superseded by E06; larger excerpts not full dataset access |
+| E06 | Agent correction | Reported 28/28 focused tests, full run 82/85 before callback fix, no complete rerun; no complete dataset API, no >160s live generation, no commit. Reported phase event watchdog, disk-full and ~3 GB free | Not independent reproduction. Check live checkout and run appropriate tests; no conclusion about current free disk or provider |
+| E07 | Exports + reports | Prior sessions reported live experience creation, revision persistence, coordinated multi-app revisions; user provided generated Wordspace, Grid, Slidecraft exports | Exports alone do not establish live behavior; old tests do not establish current regression status. Avoid claiming only one generation ever succeeded |
+| E08 | Archive inspection | Original exported ICM.zip includes thesis, principles, constraints, architecture, plan, history, status, inventory. Thesis asserts "externalized thought-state"; status omits G1/D1 | Review of exported archive, not necessarily entire checkout. Reconcile docs with creator hints and current repo |
+| E09 | Agent report | Original ICM agent reported five structural checks passing | Not fresh-agent behavioral test; check actual references, navigation, and agent behavior |
+
+**Source provenance**: E01/E05/E06 from user-supplied Hermes transcript. E07 from prior reported sessions and user-provided experience exports. E02-E04 from supplied source files. E08 from exported zip. E09 from ICM completion transcript.
+
+For conceptual evidence, see [04_history/REASONING.md](../04_history/REASONING.md). This ledger tracks implementation evidence, not philosophical positions.
+
+## New evidence entry format
+
+Use stable ID, date, kind (observed code / observed runtime / test / attributed report / hypothesis), exact source locator or commit, observation, limits, and next check if needed.
+
+For tests: include command, environment, result/exit, relevant artifact or redacted trace, and whether fixture or live.
+
+Mark superseded claims rather than preserving them as competing truths.
+
+Avoid raw transcripts containing personal data, credentials, or account identifiers.
+
+A source filename here identifies provenance, not a broken ICM navigation link.
