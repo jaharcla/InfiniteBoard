@@ -19,7 +19,7 @@ fi
 chmod 600 "$INFINITEBOARD_MCP_CONFIG" 2>/dev/null || true
 export INFINITEBOARD_MODEL_URL="${INFINITEBOARD_MODEL_URL:-http://100.70.4.103:20128/v1}"
 unset INFINITEBOARD_MODEL_PROXY
-export INFINITEBOARD_MODEL="${INFINITEBOARD_MODEL:-auto/smart}"
+export INFINITEBOARD_MODEL="${INFINITEBOARD_MODEL:-kiro/claude-sonnet-5}"
 if [[ -z "${INFINITEBOARD_MODEL_KEY:-}" && -s "$HOME/.infiniteboard-mcp/model-key" ]]; then
   export INFINITEBOARD_MODEL_KEY="$(cat "$HOME/.infiniteboard-mcp/model-key")"
 fi

@@ -27,15 +27,15 @@ function extract(value,depth=0){
  let body=t;
  if(t.startsWith(fences)&&t.endsWith(fences)&&t.includes('\n'))body=t.slice(t.indexOf('\n')+1,-3).trim();
  try{const parsed=JSON.parse(body);if(parsed!==body)return extract(parsed,depth+1)}catch{}
- const start=body.search(/<!doctype\s+html|<html[\s>]/i);
  const end=body.toLowerCase().lastIndexOf('</html>');
- if(start>=0&&end>start){
-   const html=body.slice(start,end+7);
-   if(html.length>250000||!/<body[\s>]/i.test(html))return null;
-   const title=html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim()||'Generated experience';
-   return {title,html};
- }
- return null;
+ if(end<0)return null;
+ const starts=[...body.slice(0,end).matchAll(/<!doctype\s+html[^>]*>\s*<html[\s>]|<!doctype\s+html[^>]*>|<html[\s>]/gi)];
+ if(!starts.length)return null;
+ const start=starts.at(-1).index;
+ const html=body.slice(start,end+7);
+ if(html.length>250000||!/<body[\s>]/i.test(html))return null;
+ const title=html.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1]?.trim()||'Generated experience';
+ return {title,html};
 }
 export function parseGeneratedExperience(content){
  const output=extract(content);
