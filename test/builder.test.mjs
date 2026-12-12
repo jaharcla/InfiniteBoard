@@ -50,6 +50,16 @@ test('builder can answer an inspection request without revising or verifying the
  assert.equal(verifierCalls,0);
  assert.equal(result.revision.mode,'response');
 });
+test('provider normalizes escaped code newlines and punctuation without changing string values',()=>{
+ const escaped='<!doctype html><html><body><script>const text="a\\\\nb";\\\\nconst value=2\\u003e1;document.body.dataset.ok=String(value)</script></body></html>';
+ const parsed=parseGeneratedExperience(JSON.stringify({title:'Escaped code',html:escaped}));
+ assert.match(parsed.html,/const value=2>1/);assert.match(parsed.html,/"a\\\\nb"/);assert.doesNotMatch(parsed.html,/\\\\nconst value/);
+});
+test('explicit rework mode accepts a complete replacement of an existing app',async()=>{
+ const previous={id:'11111111-1111-4111-8111-111111111111',title:'Old',html:'<h1>Old</h1>',state:{kept:true}};let calls=0;
+ const result=await buildExperience({prompt:'Rebuild this as a calendar',context:{},previous,revisionMode:'rework',complete:async()=>{calls++;return {title:'Calendar',html:'<!doctype html><html><body><h1>Calendar</h1></body></html>',model:'fixture'}},verify:async()=>({ok:true,errors:[],summary:{text:'Calendar'}})});
+ assert.equal(calls,1);assert.match(result.html,/Calendar/);assert.equal(result.revision.mode,'full');
+});
 test('Chromium verification exercises real generated controls and observes persisted state',async()=>{
  const html=doc('<h1>Counter</h1><button id="click">Click</button><script>window.board.ready.then(s=>{click.onclick=()=>{window.board.save({n:(s.n||0)+1})}})</script>');
  const result=await verifyExperience(html,{state:{n:4}});
@@ -59,6 +69,10 @@ test('Chromium detects script errors and rejects empty previews',async()=>{
  const result=await verifyExperience(doc('<h1>Oops</h1><script>throw new Error("fixture explosion")</script>'));
  assert.equal(result.ok,false);assert.match(result.errors.join(' '),/fixture explosion/);
  const empty=await verifyExperience(doc(''));assert.equal(empty.ok,false);
+});
+test('verifier reports the line of an inline syntax error before launching Chromium',async()=>{
+ const result=await verifyExperience('<!doctype html><script>const valid=1;'+String.fromCharCode(10)+'const = 2;</script>');
+ assert.equal(result.ok,false);assert.match(result.errors[0],/Inline script 1 syntax error/);assert.match(result.errors[0],/experience-inline-1\.js:2/);
 });
 test('Chromium verifier rejects form controls blocked by the experience sandbox',async()=>{
  const result=await verifyExperience(doc('<form><label>Amount <input type="number"></label><button type="submit">Add</button></form>'));

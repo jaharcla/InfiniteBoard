@@ -12,7 +12,12 @@
  * - window.board.sources.csv() - parse CSV files into structured data
  */
 
-export function createSourcesAPI(sourceFiles = []) {
+export function createSourcesAPI(sourceFiles = [], readSource = file => Promise.resolve(file)) {
+  const loaded = new Map();
+  const getFile = file => {
+    if (!loaded.has(file.name)) loaded.set(file.name, Promise.resolve().then(() => readSource(file)).then(content => ({...content, name:file.name, type:content.type||file.type||'text/plain', sourceBytes:content.sourceBytes??file.sourceBytes})));
+    return loaded.get(file.name);
+  };
   const parseCsvData = (name, options = {}) => {
     const file = sourceFiles.find(f => f.name === name);
     if (!file) throw new Error(`File not found: ${name}`);
@@ -20,7 +25,9 @@ export function createSourcesAPI(sourceFiles = []) {
       throw new Error(`${name} does not appear to be a CSV file`);
     }
 
-    const text = file.text || '';
+    return getFile(file).then(content => parseCsvText(content.text||'', options));
+  };
+  const parseCsvText = (text, options = {}) => {
     const rows = []; let row = [], cell = '', quoted = false;
     for (let i = 0; i < text.length; i++) {
       const char = text[i], next = text[i + 1];
@@ -59,19 +66,15 @@ export function createSourcesAPI(sourceFiles = []) {
     files: async () => sourceFiles.map(file => ({
       name: file.name,
       type: file.type || 'text/plain',
-      size: file.sourceBytes ?? new TextEncoder().encode(file.text || '').length,
-      hasPages: Boolean(Array.isArray(file.pages) && file.pages.length)
+      size: file.sourceBytes ?? (typeof file.text==='string'?new TextEncoder().encode(file.text).length:null),
+      hasPages: Boolean(file.hasPages||Array.isArray(file.pages) && file.pages.length)
     })),
 
     read: async (name) => {
       const file = sourceFiles.find(f => f.name === name);
       if (!file) throw new Error(`File not found: ${name}`);
-      return {
-        name: file.name,
-        type: file.type || 'text/plain',
-        text: file.text || '',
-        pages: file.pages ? file.pages.map(page => ({...page})) : null
-      };
+      const content=await getFile(file);
+      return {...content,pages:content.pages?content.pages.map(page=>({...page})):null};
     },
 
     query: async (pattern, options = {}) => {
@@ -83,7 +86,7 @@ export function createSourcesAPI(sourceFiles = []) {
       if (!regex) throw new TypeError('Query pattern must be a string or RegExp');
 
       for (const file of sourceFiles) {
-        const text = file.text || '';
+        const {text=''} = await getFile(file);
         let match;
         const matches = [];
         
@@ -111,7 +114,7 @@ export function createSourcesAPI(sourceFiles = []) {
     csv: async (name, options = {}) => parseCsvData(name, options),
 
     aggregate: async (csvName, field, operation = 'COUNT', options = {}) => {
-      const records = parseCsvData(csvName, options);
+      const records = await parseCsvData(csvName, options);
       
       if (operation === 'COUNT') {
         return records.length;
@@ -140,14 +143,15 @@ export function createSourcesAPI(sourceFiles = []) {
     },
 
     filter: async (csvName, predicate, options = {}) => {
-      const records = parseCsvData(csvName, options);
+      const records = await parseCsvData(csvName, options);
       const matches = records.filter(predicate);
       return options.limit == null ? matches : matches.slice(0, Math.max(0, Number(options.limit)));
     }
   });
 }
 
-export function sourcesBootstrap(sourceFiles = []) {
+export function sourcesBootstrap(sourceFiles = [], {remote=false} = {}) {
   const serialized = JSON.stringify(sourceFiles).replace(/</g, '\\u003c');
-  return '(' + createSourcesAPI.toString() + ')(JSON.parse(' + JSON.stringify(serialized) + '))';
+  const reader=remote?'async file=>window.infiniteBoardWorkspace.source(file.storageKey)':'undefined';
+  return '(' + createSourcesAPI.toString() + ')(JSON.parse(' + JSON.stringify(serialized) + '),'+reader+')';
 }

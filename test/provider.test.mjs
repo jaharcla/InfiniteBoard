@@ -77,3 +77,22 @@ test('provider parse failures retain bounded request and response diagnostics fo
   assert.equal(traces[0].responseCharacters,13);
  }finally{globalThis.fetch=original}
 });
+
+test('provider reports transport activity when a response event has no content delta',async()=>{
+ const original=globalThis.fetch,activity=[];
+ try{
+  globalThis.fetch=async()=>new Response('data: '+JSON.stringify({choices:[{delta:{reasoning:'thinking'}}]})+'\n\n'+'data: '+JSON.stringify({choices:[{delta:{content:'{"kind":"infiniteboard/response@1","response":"Done"}'}}]})+'\n\n'+'data: '+JSON.stringify({choices:[{delta:{},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n',{status:200,headers:{'content-type':'text/event-stream'}});
+  const complete=createProvider({INFINITEBOARD_MODEL_URL:'http://model.test/v1',INFINITEBOARD_MODEL_KEY:'fixture',INFINITEBOARD_MODEL:'fixture'}),result=await complete([],{onActivity:event=>activity.push(event)});
+  assert.equal(result.kind,'infiniteboard/response@1');assert.ok(activity.some(event=>event.phase==='provider-transport-activity'));
+ }finally{globalThis.fetch=original}
+});
+
+test('provider idle watchdog permits long silent reasoning then aborts a real stream stall',async()=>{
+ const originalFetch=globalThis.fetch,originalTimeout=process.env.INFINITEBOARD_PROVIDER_IDLE_TIMEOUT_MS;
+ try{
+  process.env.INFINITEBOARD_PROVIDER_IDLE_TIMEOUT_MS='80';
+  globalThis.fetch=async()=>new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode('data: '+JSON.stringify({choices:[{delta:{reasoning:'working'}}]})+'\n\n'))}}),{status:200,headers:{'content-type':'text/event-stream'}});
+  const complete=createProvider({INFINITEBOARD_MODEL_URL:'http://model.test/v1',INFINITEBOARD_MODEL_KEY:'fixture',INFINITEBOARD_MODEL:'fixture',INFINITEBOARD_PROVIDER_IDLE_TIMEOUT_MS:'80'}),activity=[];
+  await assert.rejects(complete([],{onActivity:event=>activity.push(event)}),/stream stalled/);assert.ok(activity.some(event=>event.phase==='provider-transport-activity'));
+ }finally{globalThis.fetch=originalFetch;if(originalTimeout===undefined)delete process.env.INFINITEBOARD_PROVIDER_IDLE_TIMEOUT_MS;else process.env.INFINITEBOARD_PROVIDER_IDLE_TIMEOUT_MS=originalTimeout}
+});
