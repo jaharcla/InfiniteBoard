@@ -60,6 +60,16 @@ test('builder repair feedback names the line and syntax location',async()=>{
  const result=await buildExperience({prompt:'Create this tool',context:{},complete:async messages=>{if(++calls===2)repair=JSON.parse(messages[1].content).repair;return {title:'Tool',html:calls===1?bad:doc('<h1>Fixed</h1>'),model:'fixture'}},verify:async html=>html===bad?{ok:false,errors:["Inline script 1 syntax error: Unexpected token '=' (line 2) · const = 1;"],failedSource:bad}:{ok:true,errors:[],summary:{text:'Fixed'}},onProgress:()=>{}});
  assert.equal(result.verification.ok,true);assert.match(JSON.stringify(repair.errors),/line 2/);assert.match(repair.failedSource,/const = 1/);
 });
+test('builder sends a malformed project backend back with its validation error for repair',async()=>{
+ const bad={title:'Reading log',project:{entry:'index.html',files:{'index.html':doc('<h1>Reading log</h1>')},backend:{tables:{books:{columns:{id:'text'}}}}}},good={title:'Reading log',html:doc('<h1>Reading log</h1>')};let calls=0,repair;
+ const result=await buildExperience({prompt:'Build a persistent reading log',context:{},complete:async messages=>{calls++;if(calls===2)repair=JSON.parse(messages[1].content).repair;return calls===1?bad:good},verify:async()=>({ok:true,errors:[],summary:{text:'Reading log'}})});
+ assert.equal(calls,2);assert.match(repair.error,/Invalid backend definition/);assert.match(repair.failedSource,/books/);assert.equal(result.verification.ok,true);
+});
+test('builder keeps the failed single-file source through its repair attempt',async()=>{
+ const broken=doc('<output id="status"></output><script>const esc=x=>x.replace(/</g,"&lt;");status.addEventListener("click",()=>{});</script>'),fixed=doc('<button id="status" type="button">Ready</button><script>document.querySelector("#status").addEventListener("click",()=>{})</script>');let calls=0,repair;
+ const result=await buildExperience({prompt:'Create a useful tool',context:{},complete:async messages=>{calls++;if(calls===2)repair=JSON.parse(messages[1].content).repair;return {title:'Tool',html:calls===1?broken:fixed,model:'fixture'}},verify:async html=>html===broken?{ok:false,errors:["Cannot read properties of null (reading 'addEventListener')"],failedSource:broken}:{ok:true,errors:[],summary:{text:'Ready'}}});
+ assert.equal(calls,2);assert.match(repair.failedSource,/id="status"/);assert.equal(result.verification.ok,true);
+});
 test('provider normalizes escaped code newlines and punctuation without changing string values',()=>{
  const escaped='<!doctype html><html><body><script>const text="a\\\\nb";\\\\nconst value=2\\u003e1;document.body.dataset.ok=String(value)</script></body></html>';
  const parsed=parseGeneratedExperience(JSON.stringify({title:'Escaped code',html:escaped}));
