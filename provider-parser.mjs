@@ -41,6 +41,10 @@ function normalizeScriptEscapes(html){
     if(char==='/'&&next==='/'){state='line-comment';output+='//';index++;continue}
     if(char==='/'&&next==='*'){state='block-comment';output+='/*';index++;continue}
     if(char==='/'&&regexAllowed){output+=char;let inClass=false,regexEscaped=false;for(index++;index<source.length;index++){const item=source[index];output+=item;if(regexEscaped){regexEscaped=false;continue}if(item==='\\'){regexEscaped=true;continue}if(item==='[')inClass=true;else if(item===']')inClass=false;else if(item==='/'&&!inClass)break}regexAllowed=false;continue}
+    if(char==='\\'&&next==='\\'&&source[index+2]==='\\'&&source[index+3]==='"'){output+='"';index+=3;regexAllowed=false;continue}
+    if(char==='\\'&&next==='\\'&&source[index+2]==='"'){output+='"';index+=2;regexAllowed=false;continue}
+    if(char==='\\'&&next==='\\'&&source[index+2]==='n'){output+=state==='template'?'\\n':'\n';index+=2;regexAllowed=true;continue}
+    if(char==='\\'&&next==='\\'&&source[index+2]==='u'&&/^[0-9a-fA-F]{4}$/.test(source.slice(index+3,index+7))){const code=String.fromCharCode(parseInt(source.slice(index+3,index+7),16));output+=state==='template'?'\\u'+source.slice(index+3,index+7):code;index+=6;regexAllowed=false;continue}
     if(char==='\\'&&next==='n'){output+=state==='template'?'\\n':'\n';index++;regexAllowed=true;continue}
     if(char==='\\'&&next==='u'&&/^[0-9a-fA-F]{4}$/.test(source.slice(index+2,index+6))){const code=String.fromCharCode(parseInt(source.slice(index+2,index+6),16));output+=state==='template'?'\\u'+source.slice(index+2,index+6):code;index+=5;regexAllowed=false;continue}
     if(state==='template'&&char==='$'&&next==='{'){output+='${';index++;templateDepth++;state='code';regexAllowed=true;continue}

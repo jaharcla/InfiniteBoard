@@ -28,7 +28,7 @@ const goal=z.object({prompt:z.string().trim().min(1).max(10000),experience:z.str
 const SOURCE_LIMIT=4*1024*1024,MAX_PARALLEL_TARGET_BUILDS=2;
 function generationDiagnostics(error){
  const attempts=error?.attempts||error?.cause?.attempts||[];
- const summarize=provider=>provider?{model:provider.model||null,finishReason:provider.finishReason??null,requestedMaxTokens:provider.requestedMaxTokens??null,responseCharacters:provider.responseCharacters??null,usage:provider.usage??null,...(provider.candidates?{candidates:provider.candidates.slice(0,8)}:{}),...(provider.parseErrors?{parseErrors:provider.parseErrors.slice(0,4)}:{})}:undefined;
+  const summarize=provider=>provider?{model:provider.model||null,finishReason:provider.finishReason??null,requestedMaxTokens:provider.requestedMaxTokens??null,responseCharacters:provider.responseCharacters??null,usage:provider.usage??null,...(provider.candidates?{candidates:provider.candidates.slice(0,8)}:{}),...(provider.parseErrors?{parseErrors:provider.parseErrors.slice(0,4)}:{})}:undefined;
  const items=attempts.slice(0,12).map(item=>{const provider=item.provider||(item.model||item.usage?item:undefined),verification=item.verification?{ok:item.verification.ok,errors:(item.verification.errors||[]).slice(0,8),interactionFailures:(item.verification.interactionFailures||[]).slice(0,8),interactions:item.verification.interactions,stateWrites:item.verification.stateWrites}:undefined;return {attempt:item.attempt,...(item.error?{error:String(item.error).slice(0,300)}:{}),...(summarize(provider)?{provider:summarize(provider)}:{}),...(verification?{verification}:{})}});
  const provider=summarize(error?.providerDiagnostics||error?.cause?.providerDiagnostics);
  return {...(provider?{provider}:{}),...(items.length?{attempts:items}:{})};
@@ -321,7 +321,7 @@ async function buildContext(prompt,signal,prior=null,onProgress=()=>{},sourceFil
    res.off('close',abort);
   }
  });
- const complete=options.complete||createProvider(env);
+  const complete=options.complete||createProvider(env,{captureResponse:env.INFINITEBOARD_CAPTURE_PROVIDER_FAILURES==='true'});
  const MAX_CONCURRENT_GENERATIONS=Math.max(1,Math.min(3,Number(env.INFINITEBOARD_MAX_GENERATIONS)||2));let activeGenerations=0;
  async function htmlSourceProject(html,backend){
   if(Buffer.byteLength(html)>220000)return null;

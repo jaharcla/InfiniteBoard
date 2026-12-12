@@ -63,7 +63,7 @@ test('one failed target prevents coordinated candidates from being returned or s
   const complete=async(messages,{rawText}={})=>{
    if(rawText)return {text:JSON.stringify(plan),model:'fixture',usage:{},finishReason:'stop'};
    const input=JSON.parse(messages[1].content);
-   if(input.context.operation.target.id===ids[1].id){const error=new Error('fixture parse failure');error.providerDiagnostics={model:'fixture',finishReason:'stop',requestedMaxTokens:8192,responseCharacters:17,usage:{prompt_tokens:11,completion_tokens:4},parseErrors:['schema mismatch'],responseText:'private provider payload'};throw error}
+    if(input.context.operation.target.id===ids[1].id){const error=new Error('fixture parse failure');error.providerDiagnostics={model:'fixture',finishReason:'stop',requestedMaxTokens:8192,responseCharacters:17,usage:{prompt_tokens:11,completion_tokens:4},parseErrors:['schema mismatch'],responseText:'private provider payload'};throw error}
    const base=input.previous.patchBase;
    return {title:input.previous.title,revision:{kind:PROJECT_PATCH_KIND,baseHash:base.baseHash,baseFiles:base.files,operations:[{op:'replace',path:'index.html',find:'</body>',replace:'<p>Shared artifact ready</p></body>'}]},model:'fixture',usage:{},finishReason:'stop'};
   };
