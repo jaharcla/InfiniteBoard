@@ -50,12 +50,26 @@ test('builder can answer an inspection request without revising or verifying the
  assert.equal(verifierCalls,0);
  assert.equal(result.revision.mode,'response');
 });
+test('builder repair feedback includes the exact syntax-failing script source',async()=>{
+ const bad=doc('<script>const = 1;</script><h1>Broken</h1>'),good=doc('<script>const value=1;</script><h1>Fixed</h1>');let calls=0,repair;
+ const result=await buildExperience({prompt:'Create this tool',context:{},complete:async messages=>{calls++;if(calls===2)repair=JSON.parse(messages[1].content).repair;return {title:'Tool',html:calls===1?bad:good,model:'fixture'}},verify:async html=>html===bad?{ok:false,errors:['Inline script 1 syntax error: Unexpected token (line 1) · const = 1;'],failedSource:'const = 1;'}:{ok:true,errors:[],summary:{text:'Fixed'}}});
+ assert.equal(calls,2);assert.match(repair.failedSource,/const = 1/);assert.match(result.html,/Fixed/);
+});
+test('builder repair feedback names the line and syntax location',async()=>{
+ const bad=doc('<script>'+String.fromCharCode(10)+'const = 1;</script><h1>Broken</h1>');let calls=0,repair;
+ const result=await buildExperience({prompt:'Create this tool',context:{},complete:async messages=>{if(++calls===2)repair=JSON.parse(messages[1].content).repair;return {title:'Tool',html:calls===1?bad:doc('<h1>Fixed</h1>'),model:'fixture'}},verify:async html=>html===bad?{ok:false,errors:["Inline script 1 syntax error: Unexpected token '=' (line 2) · const = 1;"],failedSource:bad}:{ok:true,errors:[],summary:{text:'Fixed'}},onProgress:()=>{}});
+ assert.equal(result.verification.ok,true);assert.match(JSON.stringify(repair.errors),/line 2/);assert.match(repair.failedSource,/const = 1/);
+});
 test('provider normalizes escaped code newlines and punctuation without changing string values',()=>{
  const escaped='<!doctype html><html><body><script>const text="a\\\\nb";\\\\nconst value=2\\u003e1;document.body.dataset.ok=String(value)</script></body></html>';
  const parsed=parseGeneratedExperience(JSON.stringify({title:'Escaped code',html:escaped}));
  assert.match(parsed.html,/const value=2>1/);assert.match(parsed.html,/"a\\\\nb"/);assert.doesNotMatch(parsed.html,/\\\\nconst value/);
  const escapedStart=String.raw`<!doctype html><html><body><script>\n(()=>{const ok=2\u003e1})()</script></body></html>`;
  assert.match(parseGeneratedExperience(JSON.stringify({html:escapedStart})).html,/<script>\n\(\(\)=>\{const ok=2>1\}\)\(\)<\/script>/);
+ const twiceEscaped=String.raw`<!doctype html><html><body><script>\\n(()=>{const ok=2\\u003e1})()</script></body></html>`;
+ assert.match(parseGeneratedExperience(JSON.stringify({html:twiceEscaped})).html,/<script>\n\(\(\)=>\{const ok=2>1\}\)\(\)<\/script>/);
+ const twiceQuoted=String.raw`<!doctype html><html><body><script>const s=\\"ok\\";</script></body></html>`;
+ assert.match(parseGeneratedExperience(JSON.stringify({html:twiceQuoted})).html,/const s="ok"/);
 });
 test('explicit rework mode accepts a complete replacement of an existing app',async()=>{
  const previous={id:'11111111-1111-4111-8111-111111111111',title:'Old',html:'<h1>Old</h1>',state:{kept:true}};let calls=0;
@@ -74,7 +88,7 @@ test('Chromium detects script errors and rejects empty previews',async()=>{
 });
 test('verifier reports the line of an inline syntax error before launching Chromium',async()=>{
  const result=await verifyExperience('<!doctype html><script>const valid=1;'+String.fromCharCode(10)+'const = 2;</script>');
- assert.equal(result.ok,false);assert.match(result.errors[0],/Inline script 1 syntax error/);assert.match(result.errors[0],/experience-inline-1\.js:2/);
+ assert.equal(result.ok,false);assert.match(result.errors[0],/Inline script 1 syntax error/);assert.match(result.errors[0],/line 2/);assert.match(result.errors[0],/const = 2/);
 });
 test('Chromium verifier rejects form controls blocked by the experience sandbox',async()=>{
  const result=await verifyExperience(doc('<form><label>Amount <input type="number"></label><button type="submit">Add</button></form>'));
