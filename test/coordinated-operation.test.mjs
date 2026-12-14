@@ -63,7 +63,7 @@ test('one failed target prevents coordinated candidates from being returned or s
   const complete=async(messages,{rawText}={})=>{
    if(rawText)return {text:JSON.stringify(plan),model:'fixture',usage:{},finishReason:'stop'};
    const input=JSON.parse(messages[1].content);
-   if(input.context.operation.target.id===ids[1].id){const error=new Error('fixture parse failure');error.providerDiagnostics={model:'fixture',finishReason:'stop',requestedMaxTokens:8192,responseCharacters:17,usage:{prompt_tokens:11,completion_tokens:4},parseErrors:['schema mismatch'],responseText:'private provider payload'};throw error}
+    if(input.context.operation.target.id===ids[1].id){const error=new Error('fixture parse failure');error.providerDiagnostics={model:'fixture',finishReason:'stop',requestedMaxTokens:8192,responseCharacters:17,usage:{prompt_tokens:11,completion_tokens:4},parseErrors:['schema mismatch'],responseText:'private provider payload'};throw error}
    const base=input.previous.patchBase;
    return {title:input.previous.title,revision:{kind:PROJECT_PATCH_KIND,baseHash:base.baseHash,baseFiles:base.files,operations:[{op:'replace',path:'index.html',find:'</body>',replace:'<p>Shared artifact ready</p></body>'}]},model:'fixture',usage:{},finishReason:'stop'};
   };
@@ -80,5 +80,33 @@ test('one failed target prevents coordinated candidates from being returned or s
    assert.equal(JSON.stringify(body).includes('private provider payload'),false);
   });
   for(const before of originals)assert.equal(store.readForWorkspace(before.id,workspace.id).active,before.active);
+ }finally{store.close()}
+});
+
+test('new backend service producers build first and consumers verify against the same scratch database',async()=>{
+ const store=createStore(':memory:');
+ try{
+  const workspace=store.createWorkspace({name:'Backend connection test'});let producerId,consumerSawProducer=false;
+  const backend={tables:[{name:'records',columns:[{name:'id',type:'text',primaryKey:true},{name:'label',type:'text',notNull:true}]}],services:[{name:'ledger',description:'Shared record service',functions:[{name:'add',input:{label:{type:'string'}},operation:{type:'insert',table:'records',values:{label:'label'}}},{name:'list',input:{},operation:{type:'select',table:'records',columns:['id','label'],orderBy:[{column:'label'}],limit:20}}]}]};
+  const producerHtml='<!doctype html><html><body><h1>Ledger</h1><output id="rows">Loading</output><script>window.infiniteBoardWorkspace.services.call("ledger","add",{label:"Shared round-trip"}).then(()=>window.infiniteBoardWorkspace.services.call("ledger","list",{})).then(rows=>document.querySelector("#rows").textContent=rows.map(row=>row.label).join(", "))</script></body></html>';
+  const consumerHtml=id=>'<!doctype html><html><body><h1>Dashboard</h1><output id="rows"></output><script>window.infiniteBoardWorkspace.services.call('+JSON.stringify(id)+',"list",{}).then(rows=>document.querySelector("#rows").textContent=rows.map(row=>row.label).join(", "))</script></body></html>';
+  const complete=async(messages,options={})=>{
+   if(options.rawText){const request=JSON.parse(messages[1].content),sourceId=request.plannedCandidateIds[0];producerId=sourceId;const plan={actions:[{type:'create',title:'Ledger',request:'Create the record service.',reason:'Provide shared records.'},{type:'create',title:'Dashboard',request:'Read the shared record service.',reason:'Consume shared records.'}],coordination:{mode:'shared-contract',contract:{kind:'infiniteboard/shared-integration@1',summary:'Dashboard reads records from the planned ledger backend.',resources:[{name:'ledger-rows',api:'workspace-services',serviceId:sourceId+':ledger',format:'ledger-record@1',schemaVersion:1,fields:[{name:'label',type:'string',required:true}]}],targets:[{actionIndex:0,reads:[],writes:['ledger-rows']},{actionIndex:1,reads:['ledger-rows'],writes:[]}],flows:[{fromAction:0,toAction:1,resource:'ledger-rows',behavior:'Dashboard reads entries from ledger.'}],invariants:['Keep the service workspace scoped.']}},response:'Candidates connected.'};return {text:JSON.stringify(plan),model:'fixture',route:'fixture',usage:{},finishReason:'stop'};}
+   const input=JSON.parse(messages[1].content),id=input.context.operation.target.id;
+   if(id===producerId)return {title:'Ledger',project:{entry:'index.html',files:{'index.html':producerHtml},backend},model:'fixture',route:'fixture',usage:{}};
+   const service=input.context.workspace.services.find(item=>item.id===producerId+':ledger');assert.ok(service);consumerSawProducer=true;
+   return {title:'Dashboard',html:consumerHtml(service.id),model:'fixture',route:'fixture',usage:{}};
+  };
+  const app=createApp(store,{INFINITEBOARD_MODEL_URL:'http://model.test/v1',INFINITEBOARD_MODEL_KEY:'fixture',INFINITEBOARD_MODEL:'fixture'},{complete,contextDiscovery:{discover:async()=>({capabilities:[],failures:[],servers:[]})}});
+  await withServer(app,async base=>{
+   const headers={'content-type':'application/json','x-infiniteboard-workspace':workspace.id};const response=await fetch(base+'/api/generate',{method:'POST',headers,body:JSON.stringify({prompt:'Create a ledger and dashboard with a real backend connection.',scope:'workspace'})});
+   assert.equal(response.status,200,await response.clone().text());const result=await response.json();assert.equal(result.operation.items.length,2);assert.equal(consumerSawProducer,true);
+   assert.equal(result.operation.items[0].candidateId,producerId);assert.equal(result.operation.items[1].html.includes(producerId+':ledger'),true);
+   assert.ok(result.operation.items.every(item=>item.context.build.attempts[0].verification.ok));assert.match(result.operation.items[1].context.build.attempts[0].verification.summary.text,/Shared round-trip/);
+   const published=await fetch(base+'/api/experiences/batch',{method:'POST',headers,body:JSON.stringify({items:result.operation.items})});assert.equal(published.status,201,await published.clone().text());const saved=(await published.json()).items;
+   assert.equal(saved[0].id,producerId);const consumerId=saved[1].id;assert.equal(consumerId,result.operation.items[1].candidateId);
+   store.callWorkspaceService(workspace.id,consumerId,producerId+':ledger','add',{label:'Persisted across experiences'});
+   const rows=store.callWorkspaceService(workspace.id,consumerId,producerId+':ledger','list',{});assert.equal(rows.length,1);assert.equal(rows[0].label,'Persisted across experiences');
+  });
  }finally{store.close()}
 });

@@ -7,8 +7,12 @@ const stateShape=value=>Object.fromEntries(Object.entries(value&&typeof value===
 export function spans(prompt){
   return [...prompt.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu)].filter(m=>!STOP.has(m[0].toLowerCase())).slice(0,12).map(m=>({text:m[0],start:m.index,end:m.index+m[0].length}));
 }
-export function contextForModel(packet,{includePrevious=false}={}){
+export function contextForModel(packet,{includePrevious=false,workspaceTools=false}={}){
   if(!packet||typeof packet!=='object')return {};
+  if(workspaceTools){
+    const workspace=packet.workspace;
+    return {originalPrompt:packet.originalPrompt,sourceFiles:(packet.sourceFiles||[]).map(({name,type,sourceBytes,text,pages})=>({name,type,sourceBytes,text,pages})),...(workspace?{workspace:Object.fromEntries(['id','name','description','instructions','applications','dataSchemas','relationalSchemas','services'].filter(key=>workspace[key]!==undefined).map(key=>[key,workspace[key]]))}:{}),...(packet.operation?{operation:packet.operation}:{})};
+  }
   return {
     originalPrompt:packet.originalPrompt,
     intentTerms:(packet.spans||[]).map(item=>item.text).slice(0,12),
@@ -48,7 +52,8 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
     }
   }
   sourceCandidates.sort((a,b)=>b.score-a.score||a.fileIndex-b.fileIndex||(a.page||0)-(b.page||0)||a.chunk-b.chunk);
-  for(const item of sourceCandidates.slice(0,8)){
+  const excerptLimit=sourceFiles.length===1?Math.min(sourceCandidates.length,32):8;
+  for(const item of sourceCandidates.slice(0,excerptLimit)){
     const fileNode=sourceFileNodes[item.fileIndex];if(!fileNode)continue;
     const source=item.file.name+(item.section?' · '+item.section:'')+(item.page?' · p. '+item.page:'')+' excerpt '+(item.chunk+1);
     const label=item.file.name+' ('+(item.fileIndex+1)+')'+(item.section?' · '+item.section:'')+(item.page?' · page '+item.page:'')+' excerpt '+(item.chunk+1);
@@ -123,5 +128,5 @@ export async function contextPacket(prompt,capabilities=[],{signal,maxQueries=6,
   onProgress({type:'tree',id:'available-tools-apis-models',state:'complete',detail:(ranked.length?ranked.map(c=>c.name).join(' · '):'No read-only tools available.')+(modelRoute?' · model route: '+modelRoute:'')});
   onProgress({type:'tree',id:'previous-actions-outcomes',state:'complete',detail:previous?(previous.history?.length||0)+' saved revisions and selected experience state included.':'No previous experience selected.'});
   onProgress({type:'tree',id:'potentially-useful-associations',state:'complete',detail:matched?matched+' lexical associations found between the prompt and available sources.':'No additional source associations found.'});
-  return {originalPrompt:prompt,contextPath:CONTEXT_PATH,modelRoute,spans:seeds,evidence,failures,capabilities:ranked.map(c=>({name:c.name,scope:c.scope})),workspace,previous:previous?{title:previous.title,active:previous.active,history:(previous.history||[]).slice(0,5),stateShape:stateShape(previous.state)}:null,budget:{queries:ranked.length,nodes:g.order},graph:g.export()};
+  return {originalPrompt:prompt,contextPath:CONTEXT_PATH,modelRoute,spans:seeds,evidence,failures,capabilities:ranked.map(c=>({name:c.name,scope:c.scope})),workspace,sourceFiles:sourceFiles.map(file=>({name:file.name,type:file.type||'text/plain',sourceBytes:file.sourceBytes??Buffer.byteLength(file.text||'','utf8'),text:file.text||'',pages:Array.isArray(file.pages)?file.pages:[]})),previous:previous?{title:previous.title,active:previous.active,history:(previous.history||[]).slice(0,5),stateShape:stateShape(previous.state)}:null,budget:{queries:ranked.length,nodes:g.order},graph:g.export()};
 }

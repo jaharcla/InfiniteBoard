@@ -17,6 +17,25 @@ const backend={tables:[{name:'entries',columns:[{name:'id',type:'text',primaryKe
 const project=(html,definition)=>({entry:'index.html',files:{'index.html':html},...(definition?{backend:definition}:{})});
 async function start(store){const server=createApp(store,{}).listen(0,'127.0.0.1');await once(server,'listening');return {server,url:'http://127.0.0.1:'+server.address().port}}
 
+test('backend validation errors identify the invalid field paths',async()=>{
+ await assert.rejects(compileProject(project('<!doctype html><html><body>Invalid</body></html>',{tables:{books:{columns:{id:'text'}}}})),/Invalid backend definition: tables: Invalid input: expected array, received object/);
+});
+
+test('backend identifiers permit quoted hyphenated names',async()=>{
+ const hyphenated={tables:[{name:'watering-events',columns:[{name:'event-id',type:'text',primaryKey:true},{name:'plant-name',type:'text',notNull:true}]}],services:[{name:'plant-care',functions:[{name:'add-event',input:{'plant-name':{type:'string'}},operation:{type:'insert',table:'watering-events',values:{'plant-name':'plant-name'}}},{name:'list-events',input:{},operation:{type:'select',table:'watering-events',columns:['event-id','plant-name'],limit:10}}]}]};
+ const compiled=await compileProject(project('<!doctype html><html><body><h1>Garden</h1></body></html>',hyphenated)),runtime=createWorkspaceBackendRuntime(':memory:');
+ try{runtime.apply('workspace-test','experience-test',compiled.source.backend);runtime.call('workspace-test','experience-test',compiled.source.backend,'plant-care','add-event',{'plant-name':'Basil'});assert.equal(runtime.call('workspace-test','experience-test',compiled.source.backend,'plant-care','list-events',{})[0]['plant-name'],'Basil')}finally{runtime.close()}
+});
+
+test('coordinated publication preserves preassigned IDs for new experiences',()=>{
+ const store=createStore(':memory:'),candidateId=randomUUID();
+ try{
+  const result=store.saveManyForWorkspace(store.defaultWorkspaceId,[{candidateId,title:'Producer',html:'<h1>Producer</h1>',prompt:'Create a producer',context:{}}]);
+  assert.equal(result[0].id,candidateId);assert.equal(store.readForWorkspace(candidateId,store.defaultWorkspaceId).title,'Producer');
+  assert.throws(()=>store.saveManyForWorkspace(store.defaultWorkspaceId,[{candidateId,title:'Collision',html:'<h1>Collision</h1>',prompt:'Create a duplicate',context:{}}]),/already in use/);
+ }finally{store.close()}
+});
+
 test('generated workspace services persist, compose across apps and remain workspace-isolated',async()=>{
  assert.deepEqual(parseGeneratedExperience(JSON.stringify({title:'Ledger',project:project('<h1>Ledger</h1>',backend)})).project.backend,backend);
  const built=await buildExperience({prompt:'Track my expenses',context:{},complete:async()=>({title:'Ledger',project:project('<!doctype html><html><body><h1>Ledger</h1></body></html>',backend)}),verify:async html=>({ok:true,errors:[],htmlLength:html.length})});
@@ -59,6 +78,19 @@ test('generated workspace services persist, compose across apps and remain works
   assert.equal(candidateWrite.status,403);assert.equal(store.callWorkspaceService(workspace,consumer.id,ledger.id+':ledger','count',{})[0].total,102);
   const foreign=await fetch(url+'/api/workspace/services/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:randomUUID(),service:ledger.id+':ledger',func:'list',input:{}})});assert.equal(foreign.status,401);
  }finally{if(server)await new Promise(resolve=>server.close(resolve));store.close();rmSync(dir,{recursive:true,force:true})}
+});
+
+test('generated candidate backend services execute against scratch data during verification',async()=>{
+ const store=createStore(':memory:');let server;
+ try{
+  const app=createApp(store,{INFINITEBOARD_MODEL_URL:'http://model.test/v1',INFINITEBOARD_MODEL_KEY:'fixture',INFINITEBOARD_MODEL:'fixture'},{contextDiscovery:{discover:async()=>({capabilities:[],failures:[],servers:[]})},complete:async()=>({title:'Scratch ledger',project:project('<!doctype html><html><body><h1>Scratch ledger</h1></body></html>',backend),model:'fixture'}),verifyExperience:async(_html,{workspace,serviceCall})=>{
+   const service=workspace.services.find(item=>item.name==='ledger');assert.ok(service);assert.ok(service.id.endsWith(':ledger'));
+   await serviceCall(service.id,'add',{title:'Verification row',amount:12});const rows=await serviceCall(service.id,'list',{});
+   return {ok:rows.length===1&&rows[0].title==='Verification row',errors:[],summary:{text:rows[0]?.title||''}};
+  }});
+  server=app.listen(0,'127.0.0.1');await once(server,'listening');const response=await fetch('http://127.0.0.1:'+server.address().port+'/api/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:'Build a scratch ledger'})});
+  assert.equal(response.status,200,await response.clone().text());const result=await response.json();assert.equal(result.verification.ok,true);assert.deepEqual(store.listForWorkspace(store.defaultWorkspaceId),[]);
+ }finally{if(server)await new Promise(resolve=>server.close(resolve));store.close()}
 });
 
 test('backend schema publication can be staged and rolled back with its source revision',()=>{
